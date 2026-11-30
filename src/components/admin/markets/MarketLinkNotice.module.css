@@ -1,0 +1,50 @@
+.disclosure {
+  border-top: 1px solid rgba(0, 0, 0, 0.05);
+  padding-top: 10px;
+}
+.toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #85858e;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.toggle:hover {
+  color: #54545e;
+}
+.toggle:focus-visible {
+  outline: 2px solid #b99191;
+  outline-offset: 3px;
+}
+.toggle:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.toggle svg {
+  flex-shrink: 0;
+  transition: transform 120ms ease;
+}
+.toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.content {
+  padding-top: 10px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: #777783;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toggle svg {
+    transition: none;
+  }
+}

@@ -2304,11 +2304,6 @@ function MarketDetailDrawer({
               </InfoSection>
             )}
             {editing && editError && <div role="alert" style={{ fontSize: 11, lineHeight: 1.5, color: R }}>{editError}{identityConflict && canLink && !link && <button onClick={() => onCompare(market, (["cokeMasterNumber", "kuehlerStammnr", "flexNumber", "standardMarketNumber"] as const).map(key => draft[key] !== market[key] ? draft[key] : "").find(Boolean) ?? "", true)} style={{display:"block",marginTop:8,font:"inherit",padding:"7px 10px",background:"#fff",border:"1px solid #e4cccc",borderRadius:7,color:R,cursor:"pointer"}}>Bestehenden Markt abgleichen</button>}</div>}
-            {link && !editing && (
-              <InfoSection label="Universum + Kühler">
-                <MarketLinkNotice link={link} canManage={canLink} onUnlink={onUnlink} />
-              </InfoSection>
-            )}
             {link && editing && <p style={{fontSize:10,color:"#777783",margin:0}}>Du bearbeitest den Originaleintrag „{market.name}“. Zum Ändern von Markt-Typ oder Standort zuerst die Verknüpfung aufheben.</p>}
             {(market.infoNote || editing) && (
               <>
@@ -2508,6 +2503,10 @@ function MarketDetailDrawer({
                 </>
               )}
             </>
+
+            {link && !editing && (
+              <MarketLinkNotice link={link} canManage={canLink} onUnlink={onUnlink} />
+            )}
 
             {editing && (
               <>

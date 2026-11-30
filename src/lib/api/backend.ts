@@ -7213,3 +7213,63 @@ export async function setTimeTrackingPhotoTags(entryId: string, photoId: string,
 export async function removeTimeTrackingPhoto(entryId: string, photoId: string, expectedRevision: number): Promise<import("@/types/timeEntryPhotos").TimeEntryPhotoCollection> {
   return await authedFetch(`/time-tracking/entries/${encodeURIComponent(entryId)}/photos/${encodeURIComponent(photoId)}`, {method:"DELETE",body:JSON.stringify({expectedRevision})},30_000,timeEntryPhotoOwner()) as import("@/types/timeEntryPhotos").TimeEntryPhotoCollection;
 }
+
+// Management-only links. Original GM market endpoints and IDs remain unchanged.
+export async function fetchMarketManagementLinks() {
+  return (await authedFetch("/admin/markets/consolidations", {
+    cache: "no-store",
+  })) as {
+    enabled: boolean;
+    canManage: boolean;
+    links: import("@/lib/markets/marketManagementLinks").MarketManagementLink[];
+  };
+}
+export async function previewMarketManagementLink(marketIds: [string, string]) {
+  const data = (await authedFetch("/admin/markets/consolidations/preview", {
+    method: "POST",
+    body: JSON.stringify({ marketIds }),
+  })) as Omit<
+    import("@/lib/markets/marketManagementLinks").MarketLinkPreview,
+    "universe" | "cooler"
+  > & { universe: BackendMarket; cooler: BackendMarket };
+  return {
+    ...data,
+    universe: mapBackendMarketToMarketRecord(data.universe),
+    cooler: mapBackendMarketToMarketRecord(data.cooler),
+  };
+}
+export async function commitMarketManagementLink(input: {
+  marketIds: [string, string];
+  fingerprint: string;
+  operationId: string;
+  displayNameSource: "universum" | "kuehler";
+  confirmSameLocation: true;
+}) {
+  return (await authedFetch("/admin/markets/consolidations/commit", {
+    method: "POST",
+    body: JSON.stringify(input),
+  })) as {
+    link: import("@/lib/markets/marketManagementLinks").MarketManagementLink;
+    alreadyLinked: boolean;
+  };
+}
+export async function endMarketManagementLink(id: string, revision: number) {
+  return await authedFetch(`/admin/markets/consolidations/${id}/end`, {
+    method: "POST",
+    body: JSON.stringify({ revision }),
+  });
+}
+export async function fetchMarketManagementHistory(
+  marketId: string,
+  cursor?: { beforeAt: string; beforeId: string },
+  linkId?: string,
+) {
+  const q = new URLSearchParams({
+    marketId,
+    ...cursor,
+    ...(linkId ? { linkId } : {}),
+  });
+  return (await authedFetch(`/admin/markets/consolidations/history?${q}`, {
+    cache: "no-store",
+  })) as import("@/lib/markets/marketManagementLinks").MarketHistoryPage;
+}

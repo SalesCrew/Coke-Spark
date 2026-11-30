@@ -19,6 +19,8 @@ import {
   createMarket,
   createMarketKuehlerUnit,
   fetchMarkets,
+  fetchMarketManagementLinks,
+  endMarketManagementLink,
   fetchMarketKuehlerUnits,
   hardDeleteMarket,
   importMarkets,
@@ -36,6 +38,11 @@ import { useRedMonth } from "@/context/RedMonthContext";
 import marketEditorStyles from "@/components/admin/markets/MarketClassificationControl.module.css";
 import { MarketClassificationControl } from "@/components/admin/markets/MarketClassificationControl";
 import { marketClassificationLabels, missingMarketClassificationFields, universeRequiredFields } from "@/lib/markets/marketClassification";
+
+import {MarketLinkNotice} from "@/components/admin/markets/MarketLinkNotice";
+import {MarketLinkDrawer} from "@/components/admin/markets/MarketLinkDrawer";
+import {LinkedMarketHistory} from "@/components/admin/markets/LinkedMarketHistory";
+import {groupMarketDirectory, originalMarketMembers, expandMarketDirectory, type LinkedMarket, type MarketManagementLink} from "@/lib/markets/marketManagementLinks";
 
 // ── Constants ─────────────────────────────────────────────────
 
@@ -78,7 +85,7 @@ function normalizeSearchText(value: string): string {
     .trim();
 }
 
-function buildMarketSearchBlob(market: MarketRecord): string {
+function buildMarketSearchBlob(market: LinkedMarket): string {
   const tokens: string[] = [];
   for (const [key, value] of Object.entries(market)) {
     tokens.push(key);
@@ -98,7 +105,7 @@ function buildMarketSearchBlob(market: MarketRecord): string {
     }
     tokens.push(String(value));
   }
-  return normalizeSearchText(tokens.join(" "));
+  return normalizeSearchText(tokens.join(" ") + ("managementLink" in market ? " " + originalMarketMembers(market).map(row => buildMarketSearchBlob(row)).join(" ") : ""));
 }
 
 function isMarketFilterValueActive(value: MarketFilters[keyof MarketFilters]): boolean {
@@ -1966,16 +1973,18 @@ function VisitCard({ logs }: { logs: MarketVisitLog[] }) {
 // ── Market Detail Drawer ───────────────────────────────────────
 
 function MarketDetailDrawer({
-  market,
+  market: directoryMarket,
   visits,
   currentRedPeriod,
   onClose,
   onSave,
+  canLink, onCompare, onUnlink,
   loadKuehlerUnits,
   onCreateKuehlerUnit,
   onUpdateKuehlerUnit,
 }: {
-  market: MarketRecord; visits: MarketVisitLog[];
+  market: LinkedMarket;
+  canLink: boolean; onCompare: (market: MarketRecord, initialQuery?: string, hasUnsavedChanges?: boolean) => void; onUnlink: (link: MarketManagementLink) => Promise<void>; visits: MarketVisitLog[];
   currentRedPeriod: { start: string; end: string } | null;
   onClose: () => void; onSave: (updated: MarketRecord, expectedUpdatedAt?: string) => Promise<void> | void;
   loadKuehlerUnits: (marketId: string) => Promise<KuehlerUnitRecord[]>;
@@ -2012,6 +2021,11 @@ function MarketDetailDrawer({
     },
   ) => Promise<KuehlerUnitRecord>;
 }) {
+  const [editingMember, setEditingMember] = useState<MarketRecord | null>(null);
+  const market = editingMember ?? directoryMarket;
+  const link = directoryMarket.managementLink;
+  const coolerOwnerId = link?.coolerMarketId ?? directoryMarket.id;
+  const [identityConflict, setIdentityConflict] = useState(false);
   const [tab, setTab] = useState<"info" | "besuche">("info");
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<MarketRecord>(market);
@@ -2043,7 +2057,7 @@ function MarketDetailDrawer({
   });
   const [unitSaving, setUnitSaving] = useState(false);
 
-  useEffect(() => { setDraft(market); setEditing(false); setEditError(null); setAttemptedSave(false); setEditError(null); setAttemptedSave(false); }, [market.id]);
+  useEffect(() => { setDraft(directoryMarket); setEditingMember(null); setEditing(false); setEditError(null); setAttemptedSave(false); setIdentityConflict(false); }, [directoryMarket.id]);
 
   const redPeriodStart = useMemo(() => {
     if (!currentRedPeriod) return null;
@@ -2053,7 +2067,7 @@ function MarketDetailDrawer({
     if (!currentRedPeriod) return null;
     return new Date(`${currentRedPeriod.end}T23:59:59`);
   }, [currentRedPeriod]);
-  const marketVisits = [...visits].filter(v => v.marketId === market.id).sort((a, b) => new Date(b.visitedAt).getTime() - new Date(a.visitedAt).getTime());
+  const marketVisits = [...visits].filter(v => v.marketId === directoryMarket.id).sort((a, b) => new Date(b.visitedAt).getTime() - new Date(a.visitedAt).getTime());
   const visitedInRedMonat =
     redPeriodStart && redPeriodEnd
       ? marketVisits.some((visit) => {
@@ -2063,7 +2077,7 @@ function MarketDetailDrawer({
       : false;
   const visitCount = marketVisits.length;
   const ci = chainInitials(market.name);
-  const hasKuehlerDataset = market.marketType === "kuehler" || market.marketType === "both";
+  const hasKuehlerDataset = directoryMarket.marketType === "kuehler" || directoryMarket.marketType === "both";
   const kuehlerTechnicalIdentNos = Array.from(
     new Set(
       kuehlerUnits
@@ -2091,7 +2105,7 @@ function MarketDetailDrawer({
     }
     setUnitsLoading(true);
     setUnitsError(null);
-    void loadKuehlerUnits(market.id)
+    void loadKuehlerUnits(coolerOwnerId)
       .then((rows) => {
         if (cancelled) return;
         setKuehlerUnits(rows);
@@ -2107,7 +2121,7 @@ function MarketDetailDrawer({
     return () => {
       cancelled = true;
     };
-  }, [hasKuehlerDataset, loadKuehlerUnits, market.id]);
+  }, [hasKuehlerDataset, loadKuehlerUnits, coolerOwnerId]);
 
   const startUnitEdit = useCallback((unit?: KuehlerUnitRecord) => {
     if (!unit) {
@@ -2145,7 +2159,7 @@ function MarketDetailDrawer({
     try {
       if (unitEditorId === "new") {
         const created = await onCreateKuehlerUnit({
-          marketId: market.id,
+          marketId: coolerOwnerId,
           name: unitEditorDraft.name.trim(),
           employee: unitEditorDraft.employee.trim(),
           kuehlerInternalId: unitEditorDraft.kuehlerInternalId.trim() || null,
@@ -2160,7 +2174,7 @@ function MarketDetailDrawer({
           importedAt: new Date().toISOString(),
         });
         setKuehlerUnits((prev) => [created, ...prev]);
-        if (!hasKuehlerDataset && promotionStammnr) {
+        if (!link && !hasKuehlerDataset && promotionStammnr) {
           await onSave({
             ...market,
             marketType: "both",
@@ -2171,7 +2185,7 @@ function MarketDetailDrawer({
         }
       } else {
         const updated = await onUpdateKuehlerUnit({
-          marketId: market.id,
+          marketId: coolerOwnerId,
           unitId: unitEditorId,
           name: unitEditorDraft.name.trim(),
           employee: unitEditorDraft.employee.trim(),
@@ -2193,7 +2207,7 @@ function MarketDetailDrawer({
       setUnitSaving(false);
     }
   }, [
-    market.id,
+    coolerOwnerId,
     market.importSourceFileName,
     market,
     onCreateKuehlerUnit,
@@ -2201,6 +2215,7 @@ function MarketDetailDrawer({
     onSave,
     promotionStammnr,
     hasKuehlerDataset,
+    link,
     unitEditorDraft.employee,
     unitEditorDraft.kuehlerAnzahlKsAmStandort,
     unitEditorDraft.kuehlerBd,
@@ -2276,7 +2291,7 @@ function MarketDetailDrawer({
           <>
             {editing && (
               <InfoSection label="Markt-Typ">
-                <MarketClassificationControl value={draft.marketType} disabled={saving} onChange={marketType => {
+                <MarketClassificationControl value={draft.marketType} disabled={saving || Boolean(link)} onChange={marketType => {
                   set({ marketType, universeMarket: marketType !== "kuehler" });
                   if (market.marketType === "kuehler" && marketType !== "kuehler" && !draft.flexNumber.trim()) {
                     requestAnimationFrame(() => document.getElementById("market-edit-flexNumber")?.focus());
@@ -2287,7 +2302,13 @@ function MarketDetailDrawer({
                 </div>}
               </InfoSection>
             )}
-            {editing && editError && <div role="alert" style={{ fontSize: 11, lineHeight: 1.5, color: R }}>{editError}</div>}
+            {editing && editError && <div role="alert" style={{ fontSize: 11, lineHeight: 1.5, color: R }}>{editError}{identityConflict && canLink && !link && <button onClick={() => onCompare(market, (["cokeMasterNumber", "kuehlerStammnr", "flexNumber", "standardMarketNumber"] as const).map(key => draft[key] !== market[key] ? draft[key] : "").find(Boolean) ?? "", true)} style={{display:"block",marginTop:8,font:"inherit",padding:"7px 10px",background:"#fff",border:"1px solid #e4cccc",borderRadius:7,color:R,cursor:"pointer"}}>Bestehenden Markt abgleichen</button>}</div>}
+            {link && !editing && (
+              <InfoSection label="Universum + Kühler">
+                <MarketLinkNotice link={link} canManage={canLink} onUnlink={onUnlink} />
+              </InfoSection>
+            )}
+            {link && editing && <p style={{fontSize:10,color:"#777783",margin:0}}>Du bearbeitest den Originaleintrag „{market.name}“. Zum Ändern von Markt-Typ oder Standort zuerst die Verknüpfung aufheben.</p>}
             {(market.infoNote || editing) && (
               <>
                 <InfoSection label="Info">
@@ -2338,9 +2359,9 @@ function MarketDetailDrawer({
               <div style={{ height: 1, background: "rgba(0,0,0,0.05)" }} />
 
               <InfoSection label="Standort">
-                <InfoRow {...fieldProps("address")} label="Adresse" value={market.address} edit={editing} editValue={draft.address} onEdit={v => set({ address: v })} />
-                <InfoRow {...fieldProps("postalCode")} label="Postleitzahl" value={market.postalCode} edit={editing} editValue={draft.postalCode} onEdit={v => set({ postalCode: v })} />
-                <InfoRow {...fieldProps("city")} label="Ort" value={market.city} edit={editing} editValue={draft.city} onEdit={v => set({ city: v })} />
+                <InfoRow {...fieldProps("address")} label="Adresse" value={market.address} edit={editing && !link} editValue={draft.address} onEdit={v => set({ address: v })} />
+                <InfoRow {...fieldProps("postalCode")} label="Postleitzahl" value={market.postalCode} edit={editing && !link} editValue={draft.postalCode} onEdit={v => set({ postalCode: v })} />
+                <InfoRow {...fieldProps("city")} label="Ort" value={market.city} edit={editing && !link} editValue={draft.city} onEdit={v => set({ city: v })} />
                 <InfoRow {...fieldProps("region")} label="Region" value={market.region} edit={editing} editValue={draft.region} onEdit={v => set({ region: v })} />
               </InfoSection>
 
@@ -2499,7 +2520,8 @@ function MarketDetailDrawer({
           </>
         )}
 
-        {tab === "besuche" && (() => {
+        {tab === "besuche" && link && <LinkedMarketHistory marketId={directoryMarket.id} linkId={link.id} />}
+        {tab === "besuche" && !link && (() => {
           // Group by date + GM into visit sessions
           const groups = new Map<string, MarketVisitLog[]>();
           marketVisits.forEach(v => {
@@ -2527,7 +2549,7 @@ function MarketDetailDrawer({
         <div style={{ background: "#fff", borderTop: "1px solid rgba(0,0,0,0.06)", padding: "12px 18px", flexShrink: 0, display: "flex", justifyContent: "flex-end", gap: 8 }}>
           {editing ? (
             <>
-              <button disabled={saving} onClick={() => { setDraft(market); setEditing(false); setEditError(null); setAttemptedSave(false); }}
+              <button disabled={saving} onClick={() => { setDraft(directoryMarket); setEditingMember(null); setEditing(false); setEditError(null); setAttemptedSave(false); }}
                 style={{ padding: "7px 14px", fontSize: 11, fontWeight: 600, borderRadius: 8, border: "1px solid rgba(0,0,0,0.09)", cursor: "pointer", color: "rgba(0,0,0,0.45)", background: "linear-gradient(to bottom,#fff,#f5f5f5)", boxShadow: "inset 0 1px 0.6px rgba(255,255,255,0.9),0 0 0 1px rgba(0,0,0,0.09),0 1px 4px rgba(0,0,0,0.05)", display: "flex", alignItems: "center", gap: 5, fontFamily: "inherit", transition: "opacity 0.15s" }}
                 onMouseEnter={e => { e.currentTarget.style.opacity = "0.75"; }} onMouseLeave={e => { e.currentTarget.style.opacity = "1"; }}>
                 <RotateCcw size={11} strokeWidth={2} /> Abbrechen
@@ -2545,9 +2567,10 @@ function MarketDetailDrawer({
                 setSaving(true);
                 try {
                   await onSave(draft, market.updatedAt);
-                  setEditing(false);
+                  setEditing(false); setEditingMember(null);
                 } catch (error) {
                   setEditError(error instanceof Error ? error.message : "Markt konnte nicht gespeichert werden.");
+                  setIdentityConflict(error instanceof BackendApiError && (error.code === "market_identity_conflict" || (error.status === 409 && error.message.includes("Identitätsnummer"))));
                 } finally {
                   setSaving(false);
                 }
@@ -2558,12 +2581,12 @@ function MarketDetailDrawer({
                 <Save size={11} strokeWidth={2} /> {saving ? "Speichern..." : "Speichern"}
               </button>
             </>
-          ) : (
-            <button onClick={() => { setDraft(market); setEditError(null); setAttemptedSave(false); setEditing(true); }}
+          ) : link ? <>{[link.universe, link.cooler].map((member,i)=><button key={member.id} onClick={()=>{setEditingMember(member);setDraft(member);setEditing(true);setEditError(null);setAttemptedSave(false)}} style={{font:"inherit",fontSize:10,padding:"8px 10px",border:"1px solid #e3e3e7",borderRadius:8,background:"#fff",cursor:"pointer"}}>{i===0?"Universum bearbeiten":"Kühler bearbeiten"}</button>)}</> : (
+            <><button hidden={!canLink || market.marketType === "both"} onClick={()=>onCompare(market)} style={{font:"inherit",fontSize:11,border:"1px solid #e4e4e8",borderRadius:8,background:"#fff",padding:"7px 12px",cursor:"pointer",color:"#777"}}>Markt abgleichen</button><button onClick={() => { setDraft(market); setEditError(null); setAttemptedSave(false); setEditing(true); }}
               style={{ padding: "7px 14px", fontSize: 11, fontWeight: 600, borderRadius: 8, border: "none", cursor: "pointer", color: "rgba(0,0,0,0.45)", background: "linear-gradient(to bottom,#fff,#f5f5f5)", boxShadow: "inset 0 1px 0.6px rgba(255,255,255,0.9),0 0 0 1px rgba(0,0,0,0.09),0 1px 4px rgba(0,0,0,0.05)", display: "flex", alignItems: "center", gap: 5, fontFamily: "inherit", transition: "opacity 0.15s" }}
               onMouseEnter={e => { e.currentTarget.style.opacity = "0.75"; }} onMouseLeave={e => { e.currentTarget.style.opacity = "1"; }}>
               <Edit2 size={11} strokeWidth={2} /> Bearbeiten
-            </button>
+            </button></>
           )}
         </div>
       )}
@@ -2575,7 +2598,11 @@ function MarketDetailDrawer({
 
 export default function MaerktePage() {
   const { current: currentRedMonth } = useRedMonth();
-  const [markets, setMarkets] = useState<MarketRecord[]>([]);
+  const [marketRows, setMarkets] = useState<MarketRecord[]>([]);
+  const [marketLinks, setMarketLinks] = useState<MarketManagementLink[]>([]);
+  const [canLink, setCanLink] = useState(false);
+  const [compare, setCompare] = useState<{market:MarketRecord;initialQuery?:string;hasUnsavedChanges?:boolean}|null>(null);
+  const markets = useMemo(()=>groupMarketDirectory(marketRows,marketLinks),[marketRows,marketLinks]);
   const [visits,  setVisits]  = useState<MarketVisitLog[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showImport, setShowImport] = useState(false);
@@ -2612,8 +2639,8 @@ export default function MaerktePage() {
     setIsLoadingMarkets(true);
     setLoadError(null);
     try {
-      const rows = await fetchMarkets();
-      setMarkets(rows);
+      const [rows, links] = await Promise.all([fetchMarkets({forceFresh:true}), fetchMarketManagementLinks()]);
+      setMarkets(rows); setMarketLinks(links.links); setCanLink(links.canManage);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Märkte konnten nicht geladen werden.";
       setLoadError(message);
@@ -2650,6 +2677,7 @@ export default function MaerktePage() {
   const handleSave = useCallback(async (updated: MarketRecord, expectedUpdatedAt?: string) => {
     setSaveError(null);
     try {
+      if ("managementLink" in updated) throw new Error("Bitte den ursprünglichen Universums- oder Kühlereintrag zum Bearbeiten auswählen.");
       const saved = await updateMarket(updated, expectedUpdatedAt);
       setMarkets((prev) => prev.map((m) => (m.id === saved.id ? saved : m)));
     } catch (err) {
@@ -2864,14 +2892,14 @@ export default function MaerktePage() {
 
   // ── Derived filter options ─────────────────────────────────
   const opts = useMemo(() => ({
-    region:   [...new Set(markets.map(m => m.region))].sort(),
-    city:     [...new Set(markets.map(m => m.city))].sort(),
-    postalCode:[...new Set(markets.map(m => m.postalCode))].sort(),
-    emEh:     [...new Set(markets.map(m => m.emEh))].sort(),
-    dbName:   [...new Set(markets.map(m => m.dbName).filter(Boolean))].sort(),
-    employee: [...new Set(markets.map(m => m.employee))].sort(),
-    gmName:   [...new Set(markets.map(m => m.currentGmName))].sort(),
-  }), [markets]);
+    region:   [...new Set(marketRows.map(m => m.region))].sort(),
+    city:     [...new Set(marketRows.map(m => m.city))].sort(),
+    postalCode:[...new Set(marketRows.map(m => m.postalCode))].sort(),
+    emEh:     [...new Set(marketRows.map(m => m.emEh))].sort(),
+    dbName:   [...new Set(marketRows.map(m => m.dbName).filter(Boolean))].sort(),
+    employee: [...new Set(marketRows.map(m => m.employee))].sort(),
+    gmName:   [...new Set(marketRows.map(m => m.currentGmName))].sort(),
+  }), [marketRows]);
 
   // ── RED Monat state ────────────────────────────────────────
   const visitedInRedMonatSet = useMemo(() => {
@@ -2910,13 +2938,13 @@ export default function MaerktePage() {
         const hay = marketSearchBlobById.get(m.id) ?? "";
         if (!hay.includes(q)) return false;
       }
-      if (filters.region && m.region !== filters.region) return false;
-      if (filters.city && m.city !== filters.city) return false;
-      if (filters.postalCode && m.postalCode !== filters.postalCode) return false;
-      if (filters.emEh && m.emEh !== filters.emEh) return false;
-      if (filters.dbName.length > 0 && !filters.dbName.includes(m.dbName)) return false;
-      if (filters.employee && m.employee !== filters.employee) return false;
-      if (filters.currentGmName && m.currentGmName !== filters.currentGmName) return false;
+      if (filters.region && !originalMarketMembers(m).some(row=>row.region === filters.region)) return false;
+      if (filters.city && !originalMarketMembers(m).some(row=>row.city === filters.city)) return false;
+      if (filters.postalCode && !originalMarketMembers(m).some(row=>row.postalCode === filters.postalCode)) return false;
+      if (filters.emEh && !originalMarketMembers(m).some(row=>row.emEh === filters.emEh)) return false;
+      if (filters.dbName.length > 0 && !originalMarketMembers(m).some(row=>filters.dbName.includes(row.dbName))) return false;
+      if (filters.employee && !originalMarketMembers(m).some(row=>row.employee === filters.employee)) return false;
+      if (filters.currentGmName && !originalMarketMembers(m).some(row=>row.currentGmName === filters.currentGmName)) return false;
       if (filters.universeMarket) {
         if (filters.universeMarket === "Ja" && m.universeMarket !== true) return false;
         if (filters.universeMarket === "Nein" && m.universeMarket !== false) return false;
@@ -2951,7 +2979,7 @@ export default function MaerktePage() {
 
   const activeFilterCount = Object.values(filters).filter(isMarketFilterValueActive).length;
   const hasFilters = !!search.trim() || activeFilterCount > 0;
-  const selectedMarket = useMemo(() => markets.find(m => m.id === selectedId) ?? null, [markets, selectedId]);
+  const selectedMarket = useMemo(() => markets.find(m => m.id === selectedId || m.managementLink?.coolerMarketId === selectedId) ?? null, [markets, selectedId]);
   const contextMenuMarket = useMemo(
     () => markets.find((market) => market.id === marketContextMenu?.marketId) ?? null,
     [marketContextMenu?.marketId, markets],
@@ -2969,11 +2997,12 @@ export default function MaerktePage() {
     setExportError(null);
     setIsExportingMarkets(true);
     try {
-      const marketIds = new Set(filtered.map((market) => market.id));
+      const exportRows = expandMarketDirectory(filtered);
+      const marketIds = new Set(exportRows.map((market) => market.id));
       await exportMarketsExcel({
-        markets: filtered,
+        markets: exportRows,
         visits: visits.filter((visit) => marketIds.has(visit.marketId)),
-        allMarketCount: markets.length,
+        allMarketCount: marketRows.length,
         filterLabel: hasFilters ? "Gefilterte Ansicht" : "Alle Märkte",
         exportedBy: readAuthSession()?.user.email ?? "",
       });
@@ -2982,7 +3011,7 @@ export default function MaerktePage() {
     } finally {
       setIsExportingMarkets(false);
     }
-  }, [filtered, hasFilters, isExportingMarkets, markets.length, visits]);
+  }, [filtered, hasFilters, isExportingMarkets, marketRows.length, visits]);
 
   useEffect(() => {
     const handler = () => { void handleExportMarkets(); };
@@ -3233,7 +3262,7 @@ export default function MaerktePage() {
           onMouseDown={(event) => event.stopPropagation()}
         >
           <button
-            onClick={() => handleOpenDeleteDialog(contextMenuMarket.id)}
+            onClick={() => { if (contextMenuMarket.managementLink) { setSelectedId(contextMenuMarket.id); setMarketContextMenu(null); } else handleOpenDeleteDialog(contextMenuMarket.id); }}
             style={{
               display: "flex",
               alignItems: "center",
@@ -3259,7 +3288,7 @@ export default function MaerktePage() {
             }}
           >
             <Trash2 size={12} strokeWidth={1.8} color="#DC2626" />
-            Markt löschen…
+            {contextMenuMarket.managementLink ? "Verknüpfung im Detail verwalten" : "Markt löschen…"}
           </button>
         </div>,
         document.body,
@@ -3427,7 +3456,11 @@ export default function MaerktePage() {
       {/* Detail drawer */}
       {selectedMarket && (
         <MarketDetailDrawer
+          key={`${selectedMarket.id}-${selectedMarket.managementLink?.id ?? "single"}`}
           market={selectedMarket}
+          canLink={canLink}
+          onCompare={(market,initialQuery,hasUnsavedChanges)=>setCompare({market,initialQuery,hasUnsavedChanges})}
+          onUnlink={async link=>{await endMarketManagementLink(link.id,link.revision);setMarketLinks(old=>old.filter(row=>row.id!==link.id));}}
           visits={visits}
           currentRedPeriod={currentRedMonth ? { start: currentRedMonth.start, end: currentRedMonth.end } : null}
           onClose={() => setSelectedId(null)}
@@ -3437,6 +3470,11 @@ export default function MaerktePage() {
           onUpdateKuehlerUnit={handleUpdateKuehlerUnit}
         />
       )}
+
+      {compare && <MarketLinkDrawer market={compare.market} initialQuery={compare.initialQuery} hasUnsavedChanges={compare.hasUnsavedChanges} candidates={marketRows.filter(row=>!marketLinks.some(link=>!link.endedAt&&(link.universeMarketId===row.id||link.coolerMarketId===row.id)))} onClose={()=>setCompare(null)} onLinked={(link,preview)=>{
+        setMarkets(rows=>rows.map(row=>row.id===preview.universe.id?{...preview.universe,plannedByActiveStandardGmName:row.plannedByActiveStandardGmName}:row.id===preview.cooler.id?{...preview.cooler,plannedByActiveStandardGmName:row.plannedByActiveStandardGmName}:row));
+        setMarketLinks(rows=>[...rows.filter(row=>row.id!==link.id),link]);setSelectedId(link.universeMarketId);setCompare(null);setSaveError(null);
+      }} />}
 
       {/* Import modal */}
       {showImport && (

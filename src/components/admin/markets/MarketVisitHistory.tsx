@@ -2,12 +2,12 @@
 import { useEffect, useState } from "react";
 import { fetchMarketManagementHistory } from "@/lib/api/backend";
 import type { MarketHistoryPage } from "@/lib/markets/marketManagementLinks";
-export function LinkedMarketHistory({
+export function MarketVisitHistory({
   marketId,
   linkId,
 }: {
   marketId: string;
-  linkId: string;
+  linkId?: string;
 }) {
   const [data, setData] = useState<MarketHistoryPage | null>(null),
     [busy, setBusy] = useState(false),
@@ -63,8 +63,10 @@ export function LinkedMarketHistory({
   return (
     <div style={{ fontSize: 11, lineHeight: 1.6 }}>
       <p style={{ color: "#888892", margin: "0 0 16px" }}>
-        Abgaben beider Originaleinträge. Markt, Zeitpunkt und Fragebogen bleiben
-        zu jeder Abgabe erhalten.
+        {linkId
+          ? "Abgaben beider Originaleinträge."
+          : "Abgaben dieses Markteintrags."}{" "}
+        Markt, Zeitpunkt und Fragebogen bleiben zu jeder Abgabe erhalten.
       </p>
       {error && (
         <div role="alert" style={{ color: "#b91c1c", marginBottom: 12 }}>
@@ -91,6 +93,11 @@ export function LinkedMarketHistory({
               timeStyle: "short",
             })}
           </strong>
+          {!v.submittedAt && (
+            <div style={{ fontSize: 9, color: "#898993" }}>
+              Besuchsstart · Abgabezeit nicht gespeichert
+            </div>
+          )}
           <div>{v.gmName || "Ehemaliger Mitarbeiter"}</div>
           <div style={{ color: "#898993", fontSize: 10, marginTop: 5 }}>
             Originalmarkt: {v.marketName}

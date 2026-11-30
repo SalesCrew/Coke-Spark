@@ -41,7 +41,7 @@ import { marketClassificationLabels, missingMarketClassificationFields, universe
 
 import {MarketLinkNotice} from "@/components/admin/markets/MarketLinkNotice";
 import {MarketLinkDrawer} from "@/components/admin/markets/MarketLinkDrawer";
-import {LinkedMarketHistory} from "@/components/admin/markets/LinkedMarketHistory";
+import {MarketVisitHistory} from "@/components/admin/markets/MarketVisitHistory";
 import {groupMarketDirectory, originalMarketMembers, expandMarketDirectory, type LinkedMarket, type MarketManagementLink} from "@/lib/markets/marketManagementLinks";
 
 // ── Constants ─────────────────────────────────────────────────
@@ -1978,12 +1978,13 @@ function MarketDetailDrawer({
   currentRedPeriod,
   onClose,
   onSave,
-  canLink, onCompare, onUnlink,
+  canLink, hasServerHistory, onCompare, onUnlink,
   loadKuehlerUnits,
   onCreateKuehlerUnit,
   onUpdateKuehlerUnit,
 }: {
   market: LinkedMarket;
+  hasServerHistory: boolean;
   canLink: boolean; onCompare: (market: MarketRecord, initialQuery?: string, hasUnsavedChanges?: boolean) => void; onUnlink: (link: MarketManagementLink) => Promise<void>; visits: MarketVisitLog[];
   currentRedPeriod: { start: string; end: string } | null;
   onClose: () => void; onSave: (updated: MarketRecord, expectedUpdatedAt?: string) => Promise<void> | void;
@@ -2520,8 +2521,8 @@ function MarketDetailDrawer({
           </>
         )}
 
-        {tab === "besuche" && link && <LinkedMarketHistory marketId={directoryMarket.id} linkId={link.id} />}
-        {tab === "besuche" && !link && (() => {
+        {tab === "besuche" && hasServerHistory && <MarketVisitHistory marketId={directoryMarket.id} linkId={link?.id} />}
+        {tab === "besuche" && !hasServerHistory && (() => {
           // Group by date + GM into visit sessions
           const groups = new Map<string, MarketVisitLog[]>();
           marketVisits.forEach(v => {
@@ -2601,6 +2602,7 @@ export default function MaerktePage() {
   const [marketRows, setMarkets] = useState<MarketRecord[]>([]);
   const [marketLinks, setMarketLinks] = useState<MarketManagementLink[]>([]);
   const [canLink, setCanLink] = useState(false);
+  const [hasServerHistory, setHasServerHistory] = useState(false);
   const [compare, setCompare] = useState<{market:MarketRecord;initialQuery?:string;hasUnsavedChanges?:boolean}|null>(null);
   const markets = useMemo(()=>groupMarketDirectory(marketRows,marketLinks),[marketRows,marketLinks]);
   const [visits,  setVisits]  = useState<MarketVisitLog[]>([]);
@@ -2640,7 +2642,7 @@ export default function MaerktePage() {
     setLoadError(null);
     try {
       const [rows, links] = await Promise.all([fetchMarkets({forceFresh:true}), fetchMarketManagementLinks()]);
-      setMarkets(rows); setMarketLinks(links.links); setCanLink(links.canManage);
+      setMarkets(rows); setMarketLinks(links.links); setCanLink(links.canManage); setHasServerHistory(links.enabled);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Märkte konnten nicht geladen werden.";
       setLoadError(message);
@@ -3459,6 +3461,7 @@ export default function MaerktePage() {
           key={`${selectedMarket.id}-${selectedMarket.managementLink?.id ?? "single"}`}
           market={selectedMarket}
           canLink={canLink}
+          hasServerHistory={hasServerHistory}
           onCompare={(market,initialQuery,hasUnsavedChanges)=>setCompare({market,initialQuery,hasUnsavedChanges})}
           onUnlink={async link=>{await endMarketManagementLink(link.id,link.revision);setMarketLinks(old=>old.filter(row=>row.id!==link.id));}}
           visits={visits}

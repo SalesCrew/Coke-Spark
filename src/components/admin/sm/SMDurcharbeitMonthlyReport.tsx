@@ -39,12 +39,12 @@ function Report({ campaign, month, targets }: { campaign: SMDurcharbeitCampaign;
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="w-[220px]"><AdminDropdown value={sm} options={[{ value: "", label: "Alle SMs" }, ...people]} onChange={value => { generation.current++; setReport(null); setSm(value); }} ariaLabel="SM für Monatsauswertung" placeholder="Alle SMs" /></div>
       </header>
-      <p className="mb-4 text-[11px] leading-5 text-gray-600">Antworten: letzte gültige Abgabe je erforderlichem Markt. Tatsächliche Besuche und Zeiten bleiben einzeln erhalten.</p>
+      <p className="mb-4 text-[11px] leading-5 text-gray-600">Abdeckung: Kampagnenstand bis zum ausgewählten Monat. Antworten, tatsächliche Besuche und Zeiten beziehen sich auf diesen Monat; frühere Besuche werden nicht erneut gezählt.</p>
       {error ? <p role="alert" className="text-[11px] text-red-700">{error} <button type="button" onClick={() => setRetry(value => value + 1)} className="ml-2 underline">Erneut laden</button></p> : null}
       {!report && !error ? <div role="status" className="space-y-3 motion-safe:animate-pulse"><span className="sr-only">Monatsauswertung wird geladen</span><div className="h-10 rounded-lg bg-gray-50" /><div className="h-24 rounded-lg bg-gray-50" /></div> : null}
       {report ? <>
         <div className={styles.reportMetrics}>{[
-          ["Abdeckung", `${report.summary.completed}/${report.summary.required} · ${percent(report.summary.coveragePercentage)}`],
+          ["Abdeckung der Kampagne", `${report.summary.completed}/${report.summary.required} · ${percent(report.summary.coveragePercentage)}`],
           ["Tatsächliche Besuche", String(report.summary.physicalVisits)], ["Istzeit", `${report.summary.actualMinutes} Min`],
           ["Foto-Originale", String(report.summary.availablePhotoUploads)],
         ].map(([label, value]) => <div key={label}><p className="text-[10px] leading-4 text-gray-600">{label}</p><p className={styles.reportMetricValue}>{value}</p></div>)}</div>

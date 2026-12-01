@@ -139,7 +139,7 @@ export function SmSMDurcharbeitCampaignWorkspace() {
   const monthDefaultSm = options?.people.find(person => person.id === options?.markets.find(market => market.id === changeSmTarget?.market.id)?.assignedSmUserId);
   return <SMDurcharbeitFilterTheme enabled><AdminFilterControlStyles /><SMDurcharbeitPlanningExport /><div className={styles.workspace}>
     <header className={styles.toolbar}>
-      <span className={styles.eyebrow}>Monatliche Kampagnen</span>
+      <span className={styles.eyebrow}>Durcharbeit-Kampagnen</span>
       <div className={styles.compactCampaigns}><AdminDropdown
         value={selectedId ?? ""}
         options={campaigns.map(campaign => ({ value: campaign.id, label: campaign.name, description: `${campaignStatus(campaign).label} · ${dateName(campaign.startDate)} – ${dateName(campaign.endDate)}` }))}
@@ -222,7 +222,7 @@ export function SmSMDurcharbeitCampaignWorkspace() {
               {!result ? <div role="status" className={`${styles.loading} motion-safe:animate-pulse`}>{[0, 1, 2].map(id => <div key={id} className={styles.loadingRow} />)}</div>
                 : <div className={styles.scrollRegion} role="region" aria-label="Monatsziele der Durcharbeit-Kampagne" tabIndex={0}>
                   <table className={styles.table}>
-                    <thead><tr><th scope="col">Markt</th><th scope="col">SM</th><th scope="col">Monatsstand</th><th scope="col" className={styles.visits}>Besuche</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
+                    <thead><tr><th scope="col">Markt</th><th scope="col">SM</th><th scope="col">Kampagnenstand</th><th scope="col" className={styles.visits}>Besuche</th><th scope="col"><span className="sr-only">Aktionen</span></th></tr></thead>
                     <tbody>{visibleTargets.slice(0, targetDisplayCount).map(target => <tr key={target.id}>
                       <td><p className={styles.marketName}>{target.market.name}</p><p className={styles.marketAddress}>{target.market.address} · {target.market.city}</p></td>
                       <td className={styles.owner}>{target.smName}{target.SMDurcharbeitSmOverride ? <p className={styles.override}>Nur {monthName(target.month)}</p> : null}</td>

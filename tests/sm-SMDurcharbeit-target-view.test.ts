@@ -26,6 +26,15 @@ test("existing drafts resume even when the month is closed", () => {
   assert.deepEqual(action(target({ draftVisitId: visitId })), { label: "Fortsetzen", href: `/sm/durcharbeit-besuch?visitId=${visitId}` });
   assert.deepEqual(action(target({ draftVisitId: visitId, available: false })), { label: "Entwurf ansehen", href: `/sm/durcharbeit-besuch?visitId=${visitId}` });
 });
+test("prior-month completion is explicit and preserves optional new-month visits and draft resumption", () => {
+  const done = target({ completed: true, completedThisMonth: false, campaignCompletion: {
+    targetId: "previous-month", visitId, submissionId: "original-submission", smUserId: "synthetic-A", month: "2026-09-01", submittedAt: "2026-09-24T08:15:00Z",
+  } });
+  assert.deepEqual(action(done), { label: "Erledigt · Weiterer Besuch", href: "/sm/durcharbeit-besuch?targetId=synthetic-target" });
+  assert.deepEqual(action({ ...done, draftVisitId: visitId }), { label: "Fortsetzen", href: `/sm/durcharbeit-besuch?visitId=${visitId}` });
+  assert.deepEqual(action({ ...done, available: false }), { label: "Ansehen", href: `/sm/durcharbeit-besuch?visitId=${visitId}` });
+  assert.equal(action({ ...done, available: false, smUserId: "synthetic-B" }).href, null, "A new owner cannot follow another author's receipt");
+});
 test("closed-month receipt links belong to the current target owner", () => {
   assert.deepEqual(action(target({ available: false, completed: true, latestVisitId: visitId, latestVisitSmUserId: "synthetic-A" })), { label: "Ansehen", href: `/sm/durcharbeit-besuch?visitId=${visitId}` });
   assert.equal(action(target({ available: false, latestVisitId: visitId, latestVisitSmUserId: "synthetic-B" })).href, null);

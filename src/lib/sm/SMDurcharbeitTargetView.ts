@@ -12,11 +12,12 @@ export function SMDurcharbeitTargetProgress(targets: SMDurcharbeitTarget[]) {
 
 /** Preserve the established start/resume/history boundaries when moving the list. */
 export function SMDurcharbeitTargetAction(target: SMDurcharbeitTarget, currentMonth: string) {
-  const ownHistory = target.latestVisitSmUserId === target.smUserId ? target.latestVisitId : null;
+  const ownHistory = target.latestVisitSmUserId === target.smUserId ? target.latestVisitId
+    : target.campaignCompletion?.smUserId === target.smUserId ? target.campaignCompletion.visitId : null;
   const visitId = target.draftVisitId ?? (!target.available ? ownHistory : null);
   const label = target.draftVisitId ? target.available ? "Fortsetzen" : "Entwurf ansehen"
     : visitId ? "Ansehen"
-      : target.available ? target.completed ? "Folgebesuch" : "Starten"
+      : target.available ? target.completed ? target.completedThisMonth === false ? "Erledigt · Weiterer Besuch" : "Folgebesuch" : "Starten"
         : target.eligibility === "waived" ? "Ausgenommen"
           : target.month > currentMonth ? "Geplant"
             : target.month < currentMonth ? target.completed ? "Erledigt" : "Nicht erledigt"

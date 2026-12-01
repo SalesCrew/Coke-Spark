@@ -1,5 +1,9 @@
 # SM Durcharbeit — monthly campaigns · living plan
 
+## Decision update — 2026-12-01
+
+The user explicitly changed **completion coverage only**: one valid completion of a stable market membership satisfies that market within the same campaign, including across calendar months. This supersedes R5 and the monthly completion wording below. Monthly periods, questionnaire versions, monthly answer state, visit authorization, planning and physical time reporting remain unchanged. See [the campaign completion decision and verification](sm-SMDurcharbeit-campaign-completion.md). The earlier requirements below remain a record of the original implementation, not authority to reset campaign completion.
+
 Status: local end-to-end implementation and isolated verification complete; the two specifically authorized monthly migrations are now applied and code delivery is proceeding backend first. Updated 2026-10-09, Europe/Vienna. See [the production release package](sm-SMDurcharbeit-monthly-production-release.md) for artifact hashes, authorization, ledger identities and delivery evidence.
 Scope: the user explicitly authorized only the two reviewed new production migrations, necessary schema/migration metadata checks and backend/frontend deployment. Production business-data access, imports, historical conversion and campaign activation remain outside scope. Earlier local-only statements below describe their historical checkpoints; this current release record supersedes their pending-authorization status.
 

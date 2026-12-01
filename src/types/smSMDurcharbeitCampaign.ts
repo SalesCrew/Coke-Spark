@@ -10,6 +10,9 @@ export type SMDurcharbeitTarget = {
   market: { id: string; internalId: string; name: string; chain: string; address: string; postalCode: string; city: string; region: string };
   smUserId: string | null; smName: string; eligibility: "required" | "waived"; waiverReason: string | null;
   SMDurcharbeitSmOverride?: boolean;
+  /** Campaign coverage is independent of month-local execution and answers. */
+  completedThisMonth?: boolean;
+  campaignCompletion?: { targetId: string; visitId: string; submissionId: string; smUserId: string; month: string; submittedAt: string } | null;
   completed: boolean; available: boolean; draftVisitId: string | null; latestVisitId: string | null; latestSubmissionId: string | null;
   latestVisitSmUserId: string | null;
   completedAt: string | null; visitCount: number;

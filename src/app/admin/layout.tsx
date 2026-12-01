@@ -874,7 +874,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                   Live · aktueller Monat
                 </div>
               ) : isSMDurcharbeitCampaigns ? (
-                <p style={{ margin: "6px 0 0", fontSize: 11, color: "rgba(0,0,0,0.42)" }}>Kampagnen · Ein Marktbesuch je Kalendermonat</p>
+                <p style={{ margin: "6px 0 0", fontSize: 11, color: "rgba(0,0,0,0.42)" }}>Kampagnen · Ein Marktbesuch je Kampagne</p>
               ) : isSmVerplanung ? (
                 <div style={{ marginTop: 6, display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 8px", color: "rgba(0,0,0,0.38)", backgroundColor: "#ffffff", border: "1px solid rgba(0,0,0,0.07)", borderRadius: 999, fontSize: 9, fontWeight: 600, lineHeight: 1, letterSpacing: "0.01em" }}>
                   <CalendarDays size={10} strokeWidth={1.8} />

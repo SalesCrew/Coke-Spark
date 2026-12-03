@@ -136,10 +136,11 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   const isSMDurcharbeitMaerkte = pathname.startsWith("/admin/sm/durcharbeit-maerkte");
   const isSMDurcharbeitVerplanung = pathname.startsWith("/admin/sm/durcharbeit-verplanung");
   const isSMDurcharbeitCampaigns = pathname === "/admin/sm/durcharbeit-verplanung";
+  const isSMDurcharbeitNeu = pathname === "/admin/sm/durcharbeit-verplanung/neu";
   const isSMDurcharbeit = pathname === "/admin/sm/durcharbeit" || pathname.startsWith("/admin/sm/durcharbeit/");
   const smCatalogEventNamespace = isSMDurcharbeit ? "SMDurcharbeit" : "sm-fragebogen";
   const isSmFbManagement = pathname.startsWith("/admin/sm/fbmanagement");
-  const isSmVerplanung = pathname.startsWith("/admin/sm/verplanung") || (isSMDurcharbeitVerplanung && !isSMDurcharbeitCampaigns);
+  const isSmVerplanung = pathname.startsWith("/admin/sm/verplanung") || (isSMDurcharbeitVerplanung && !isSMDurcharbeitCampaigns && !isSMDurcharbeitNeu);
   const isSmZeiterfassung = pathname.startsWith("/admin/sm/zeiterfassung");
   const isSmNachrichten = pathname.startsWith("/admin/sm/nachrichten");
   const isLager = pathname.startsWith("/admin/lager");
@@ -809,7 +810,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   const flexExistingQuestions = sharedPoolExistingQuestions;
   const billaExistingQuestions = sharedPoolExistingQuestions;
 
-  const pageTitle = isAktionsbriefings ? "Aktionsbriefings" : isWochenschwerpunkte ? "Wochenschwerpunkte" : isDurcharbeit ? "Durcharbeit" : isMhd ? "MHD" : isKuehler ? "Kühlerinventur" : isFlex ? "Flexbesuche" : isBilla ? "Billa" : isFbNeu ? "Neue Kampagne" : isFbManagement ? "FB Management" : isFotoarchiv || isSmFotoarchiv ? "Fotoarchiv" : isPraemien ? "Prämien" : isSmDashboard ? "SM Dashboard" : isSmFbManagement ? "Fragebogen-Management" : isSMDurcharbeitMaerkte ? "Durcharbeit Märkte" : isSMDurcharbeitVerplanung ? "Durcharbeit Verplanung" : isSMDurcharbeit ? "Durcharbeit" : isSmFragebogen ? "Standartfragebogen" : isSmVerplanung ? "Verplanung" : isSmZeiterfassung ? "Zeiterfassung" : isSmNachrichten ? "Nachrichten" : isSmMaerkte ? "Märkte" : isMaerkte ? "Märkte" : isLager ? "Lager" : isGebietsmanager ? "Gebietsmanager" : isShelfMerchandiser ? "Shelf Merchandiser" : isZeiterfassung ? "Zeiterfassung" : isIppBerechnung ? "IPP Berechnung" : isGmDashboard ? "GM Dashboard" : isDatenschutzAnfragen ? "Datenschutzanfragen" : "Standardbesuch";
+  const pageTitle = isAktionsbriefings ? "Aktionsbriefings" : isWochenschwerpunkte ? "Wochenschwerpunkte" : isDurcharbeit ? "Durcharbeit" : isMhd ? "MHD" : isKuehler ? "Kühlerinventur" : isFlex ? "Flexbesuche" : isBilla ? "Billa" : isFbNeu ? "Neue Kampagne" : isFbManagement ? "FB Management" : isFotoarchiv || isSmFotoarchiv ? "Fotoarchiv" : isPraemien ? "Prämien" : isSmDashboard ? "SM Dashboard" : isSmFbManagement ? "Fragebogen-Management" : isSMDurcharbeitMaerkte ? "Durcharbeit Märkte" : isSMDurcharbeitNeu ? "Neue Durcharbeit-Kampagne" : isSMDurcharbeitVerplanung ? "Durcharbeit Verplanung" : isSMDurcharbeit ? "Durcharbeit" : isSmFragebogen ? "Standartfragebogen" : isSmVerplanung ? "Verplanung" : isSmZeiterfassung ? "Zeiterfassung" : isSmNachrichten ? "Nachrichten" : isSmMaerkte ? "Märkte" : isMaerkte ? "Märkte" : isLager ? "Lager" : isGebietsmanager ? "Gebietsmanager" : isShelfMerchandiser ? "Shelf Merchandiser" : isZeiterfassung ? "Zeiterfassung" : isIppBerechnung ? "IPP Berechnung" : isGmDashboard ? "GM Dashboard" : isDatenschutzAnfragen ? "Datenschutzanfragen" : "Standardbesuch";
   const exportEventName =
     isDurcharbeit ? "admin:durcharbeit:export"
     : isMhd ? "admin:mhd:export"
@@ -875,6 +876,8 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                 </div>
               ) : isSMDurcharbeitCampaigns ? (
                 <p style={{ margin: "6px 0 0", fontSize: 11, color: "rgba(0,0,0,0.42)" }}>Kampagnen · Ein Marktbesuch je Kampagne</p>
+              ) : isSMDurcharbeitNeu ? (
+                <p style={{ margin: "6px 0 0", fontSize: 11, color: "rgba(0,0,0,0.42)" }}>Tourliste importieren · Märkte und SMs zuordnen</p>
               ) : isSmVerplanung ? (
                 <div style={{ marginTop: 6, display: "inline-flex", alignItems: "center", gap: 5, padding: "3px 8px", color: "rgba(0,0,0,0.38)", backgroundColor: "#ffffff", border: "1px solid rgba(0,0,0,0.07)", borderRadius: 999, fontSize: 9, fontWeight: 600, lineHeight: 1, letterSpacing: "0.01em" }}>
                   <CalendarDays size={10} strokeWidth={1.8} />
@@ -970,7 +973,31 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                   <Plus size={12} strokeWidth={2} />
                   Nachricht erstellen
                 </button> : null
-              ) : isSMDurcharbeitCampaigns || isSmZeiterfassung || isSmFbManagement || isSmFotoarchiv ? null
+              ) : isSMDurcharbeitCampaigns ? (
+                <>
+                  <Link href="/admin/sm/durcharbeit-verplanung/alt" style={{ textDecoration: "none" }}>
+                    <button type="button" style={headerSecondaryButtonStyle}>
+                      <CalendarDays size={12} strokeWidth={2} />
+                      Datierte Einsätze
+                    </button>
+                  </Link>
+                  {canWriteCurrentPage ? <Link href="/admin/sm/durcharbeit-verplanung/neu" style={{ textDecoration: "none" }}>
+                    <button
+                      type="button"
+                      style={{ display: "flex", alignItems: "center", gap: 5, padding: "7px 16px", fontSize: 11, fontWeight: 600, color: "#ffffff", background: "linear-gradient(#2563EB,#1D4ED8)", border: "none", borderRadius: 7, cursor: "pointer", transition: "all 0.15s ease", letterSpacing: "0.01em", boxShadow: "inset 0 1px .6px rgba(255,255,255,.33),0 0 0 1px #1E40AF,0 1px 6px rgba(37,99,235,.18)" }}
+                      onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.opacity = "0.9"; }}
+                      onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.opacity = "1"; }}
+                    >
+                      <Plus size={12} strokeWidth={2} />
+                      Neue Kampagne
+                    </button>
+                  </Link> : null}
+                </>
+              ) : isSMDurcharbeitNeu ? (
+                <Link href="/admin/sm/durcharbeit-verplanung" style={{ textDecoration: "none" }}>
+                  <button type="button" style={headerSecondaryButtonStyle}>← Zurück</button>
+                </Link>
+              ) : isSmZeiterfassung || isSmFbManagement || isSmFotoarchiv ? null
               : isDurcharbeit && canWriteCurrentPage ? (
                 <>
                   <button

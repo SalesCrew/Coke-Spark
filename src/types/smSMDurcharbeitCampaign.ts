@@ -1,7 +1,9 @@
 export type SMDurcharbeitCampaign = {
   id: string; name: string; status: "draft" | "published" | "paused" | "archived";
   startDate: string; endDate: string; questionnaireVersionId: string; revision: number;
-  rosterDraft: Array<{ smMarketId: string; smUserId: string | null }>;
+  rosterDraft: Array<{ smMarketId: string; smUserId: string | null; sourcePerson?: string | null }>;
+  /** registry: SMs follow the Durcharbeit market registry. import: SMs come from the campaign's imported tour list. */
+  rosterSource?: "registry" | "import";
   createdAt: string; updatedAt: string;
 };
 export type SMDurcharbeitTarget = {
@@ -10,6 +12,8 @@ export type SMDurcharbeitTarget = {
   market: { id: string; internalId: string; name: string; chain: string; address: string; postalCode: string; city: string; region: string };
   smUserId: string | null; smName: string; eligibility: "required" | "waived"; waiverReason: string | null;
   SMDurcharbeitSmOverride?: boolean;
+  /** SM from the campaign's imported tour list; null when the campaign follows the registry. */
+  campaignDefaultSmUserId?: string | null;
   /** Campaign coverage is independent of month-local execution and answers. */
   completedThisMonth?: boolean;
   campaignCompletion?: { targetId: string; visitId: string; submissionId: string; smUserId: string; month: string; submittedAt: string } | null;
@@ -22,7 +26,9 @@ export type SMDurcharbeitQuestionnaireOption = { id: string; templateId: string;
   effectiveFrom: string | null; effectiveTo: string | null; templateStatus?: "active" | "inactive" };
 export type SMDurcharbeitCampaignOptions = {
   markets: Array<{ id: string; name: string; address: string; postalCode: string; city: string; region: string; chain: string;
-    assignedSmUserId: string | null; sourcePerson: string | null }>;
+    assignedSmUserId: string | null; sourcePerson: string | null;
+    sourceVertriebstyp?: string | null; sourceFirmaBetrieb?: string | null; sourceStrasse?: string | null;
+    sourcePlz?: string | null; sourceOrt?: string | null; sourceEmEh?: string | null }>;
   people: Array<{ id: string; firstName: string; lastName: string }>;
   questionnaires: SMDurcharbeitQuestionnaireOption[];
   selectedQuestionnaire?: SMDurcharbeitQuestionnaireOption | null;
@@ -38,10 +44,11 @@ export type SMDurcharbeitQuestionnaireUpdatePreview = {
   changes: { added: number; removed: number; changed: number };
   preserved: { drafts: number; completed: number };
 };
-export type SMDurcharbeitCampaignDraft = Pick<SMDurcharbeitCampaign, "name" | "startDate" | "endDate" | "questionnaireVersionId" | "rosterDraft">;
+export type SMDurcharbeitCampaignDraft = Pick<SMDurcharbeitCampaign, "name" | "startDate" | "endDate" | "questionnaireVersionId" | "rosterDraft"> & { rosterSource?: "registry" | "import" };
 export type SMDurcharbeitPublicationPreview = { campaign: SMDurcharbeitCampaign; months: string[]; marketCount: number; targetCount: number;
   questionnaireRequiresActivation?: boolean;
-  unresolved: string[]; overlapping: Array<{ id: string; name: string; marketId: string }>; legacy: Array<{ id: string; marketId: string; workDate: string }>; previewToken: string };
+  unresolved: string[]; overlapping: Array<{ id: string; name: string; marketId: string }>; legacy: Array<{ id: string; marketId: string; workDate: string }>; previewToken: string;
+  rosterSource?: "registry" | "import" };
 export type SMDurcharbeitMarketEdit = { expectedRevision: number; month: string; scope: "month" | "future"; reason: string;
   roster: Array<{ smMarketId: string; smUserId?: string }> };
 export type SMDurcharbeitMarketEditPreview = {

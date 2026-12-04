@@ -7,8 +7,7 @@ Stand 2026-12-03 · Branch `codex/sm-da-campaign-import-20261203` (Frontend und 
 `/admin/sm/durcharbeit-verplanung` folgt Layout und Logik von GM FB-Management:
 
 - links die Kampagnenliste mit Umschalter Aktiv/Inaktiv;
-- in der Mitte die Kampagnenkarte mit Monat, Fortschritt, SM-Balken und Aktionen;
-- rechts die Kampagnenfakten;
+- daneben die Kampagnenkarte in voller Breite mit Monat, Fortschritt, SM-Balken und Aktionen;
 - darunter die Märkte des Monats.
 
 Neue Kampagnen entstehen nur über „Neue Kampagne“ (`/admin/sm/durcharbeit-verplanung/neu`). Das ist ein Assistent mit fünf Schritten:

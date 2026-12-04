@@ -180,7 +180,6 @@ export function SmSMDurcharbeitCampaignWorkspace() {
   const required = result?.summary.required ?? 0, completed = result?.summary.completed ?? 0;
   const pct = required ? Math.round((completed / required) * 100) : 0;
   const level = (value: number) => value >= 80 ? "high" : value > 0 ? "mid" : "low";
-  const questionnaireName = (id: string) => { const row = options?.questionnaires.find(item => item.id === id); return row ? `${row.name} · v${row.versionNumber}` : "Gespeicherte Version"; };
   const editableCurrent = Boolean(selected && canUpdate && ["published", "paused"].includes(selected.status) && selected.endDate >= today() && month >= currentMonthStart);
   return <SMDurcharbeitFilterTheme enabled><AdminFilterControlStyles /><SMDurcharbeitPlanningExport /><div className={styles.workspace}>
     {error ? <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-red-100 bg-white px-4 py-3"><p role="alert" className="text-[11px] leading-relaxed text-red-700">{error}</p><button type="button" disabled={busy} onClick={reload} className={secondary}>Neu laden</button></div> : null}
@@ -281,21 +280,6 @@ export function SmSMDurcharbeitCampaignWorkspace() {
           </>}
         </div></div> : !loading ? <div className={styles.fbEmptyState}>{campaigns.length ? "Kampagne auswählen." : "Noch keine Durcharbeit-Kampagnen. Über „Neue Kampagne“ eine Tourliste importieren."}</div> : null}
       </section>
-      {selected && state && !draft ? <aside className={styles.fbAside} aria-label="Kampagneninformationen">
-        <span className={styles.fbLabel}>Kampagne</span>
-        <dl className={styles.fbFacts}>
-          <div><dt>Status</dt><dd>{state.label}</dd></div>
-          <div><dt>Zeitraum</dt><dd>{dateName(selected.startDate)} – {dateName(selected.endDate)}</dd></div>
-          <div><dt>Monate</dt><dd>{campaignMonths(selected).length}</dd></div>
-          <div><dt>Märkte</dt><dd>{(selected.status === "draft" ? selected.rosterDraft.length : result ? result.targets.length : "…").toLocaleString("de-AT")}</dd></div>
-          <div><dt>SM-Zuordnung</dt><dd>{selected.rosterSource === "import" ? "Tourimport" : "Durcharbeit-Marktbestand"}</dd></div>
-          <div><dt>Fragebogen</dt><dd>{questionnaireName(selected.questionnaireVersionId)}</dd></div>
-        </dl>
-        <p className={styles.fbAsideNote}>{selected.rosterSource === "import"
-          ? "Die SMs stammen aus der importierten Tourliste und gelten nur für diese Kampagne. Eine Monatsvertretung kehrt danach automatisch zum Tourplan zurück. Der Durcharbeit-Marktbestand bleibt unverändert."
-          : "Die SMs folgen der Verplanung im Durcharbeit-Marktbestand. Eine Monatsvertretung gilt nur für den gewählten Monat."}</p>
-        {state.inactive && selected.status !== "archived" ? <p className={styles.fbAsideNote}>Die Kampagne ist seit dem Enddatum inaktiv. Bisherige Besuche, Antworten und Fotos bleiben erhalten; über „Verlängern“ kann sie fortgeführt werden.</p> : null}
-      </aside> : null}
     </div></div>
     {selected && selected.status !== "draft" && !draft ? <section className={`${styles.fbMarkets} mt-3`} aria-label="Kampagnenmonat">
       <div className={styles.fbMarketsHead}>

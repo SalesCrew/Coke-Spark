@@ -1,6 +1,6 @@
 # SM Durcharbeit: Kampagne aus Tourliste (Tourimport)
 
-Stand 2026-12-03 · Branch `codex/sm-da-campaign-import-20261203` (Frontend und Backend) · **Noch nicht auf Prod.**
+Stand 2026-12-04 · Release auf Prod am 04.12.2026: Migration `20261204092425 smdurcharbeit_campaign_import_roster`, Backend `5216025`, Frontend mit diesem Stand auf master.
 
 ## Ziel
 
@@ -118,5 +118,6 @@ Das ist sowohl im Integrationstest als auch im Browsertest geprüft.
 
 ## Offen / Freigaben
 
-- Prod-Migration, Backend-Deploy (Railway) und danach Frontend-Deploy (Vercel) brauchen jeweils eine ausdrückliche Freigabe.
+- Release am 04.12.2026 in der Reihenfolge Migration, Backend (Railway), Frontend (Vercel); vom Nutzer ausdrücklich freigegeben. Keine Datenänderung außer der additiven Migration.
+- Der Abgleich der echten Tourliste mit dem echten Marktbestand passiert erst beim ersten echten Import in der App.
 - Sechs bestehende Durcharbeit-Backend-Tests schlagen schon auf dem Ausgangsstand `c8f2403` mit identischen Meldungen fehl. Sie sind nicht Teil dieser Änderung.

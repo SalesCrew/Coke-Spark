@@ -78,3 +78,13 @@ export type SMDurcharbeitReport = {
     questionnaireValid: boolean; submittedAt: string; originalStartedAt: string | null; originalCompletedAt: string | null;
     startedAt: string | null; completedAt: string | null; actualMinutes: number | null; travelMinutes: number | null; timeRevision: number | null }>;
 };
+/** Admin correction preview: a visit recorded at the wrong market moves to the market actually visited. */
+export type SMDurcharbeitVisitMovePreview = {
+  month: string;
+  campaign: { id: string; name: string };
+  visit: { id: string; submissionId: string; smUserId: string; smName: string; submittedAt: string | null; startedAt: string | null; completedAt: string | null;
+    answeredCount: number; photoCount: number };
+  source: { targetId: string; revision: number; market: SMDurcharbeitMovedMarket; staysCompleted: boolean };
+  destination: { targetId: string; revision: number; market: SMDurcharbeitMovedMarket; plannedSmUserId: string; plannedSmName: string; plannedForOtherSm: boolean };
+};
+export type SMDurcharbeitMovedMarket = { name: string; address: string; postalCode: string; city: string };

@@ -18,6 +18,7 @@ const labels: Record<string, string> = {
   draft_cancelled_by_admin: "Entwurf durch Admin verworfen", draft_discarded: "Entwurf verworfen", visit_started: "Besuch gestartet",
   followup_started: "Folgebesuch gestartet", time_corrected: "Besuchszeit korrigiert", time_request_approved: "Zeitanfrage freigegeben", time_request_rejected: "Zeitanfrage abgelehnt",
   visit_submitted: "Besuch abgegeben", answer_corrected: "Antwort korrigiert", submission_invalidated: "Abgabe geändert",
+  visit_moved_to_other_market: "Besuch auf richtigen Markt umgehängt (Admin-Korrektur)", visit_moved_from_other_market: "Besuch von falschem Markt übernommen (Admin-Korrektur)",
 };
 export function SMDurcharbeitCampaignHistory({ campaignId, revision }: { campaignId: string; revision: number }) {
   const owner = useSyncExternalStore(subscribeAuthSession, ownerKey, noOwner);

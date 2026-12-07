@@ -3,7 +3,7 @@
 import { useCustomerPageAccess } from "@/hooks/useCustomerPageAccess";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { CalendarDays, Check, ClipboardCheck, LoaderCircle, Search, X } from "lucide-react";
+import { CalendarDays, Check, ClipboardCheck, LoaderCircle, Search, UserRound, X } from "lucide-react";
 import { AdminControlPortal, AdminDatePicker, AdminDropdown, AdminFilterControlStyles, SMDurcharbeitFilterTheme } from "@/components/admin/AdminFilterControls";
 import { createSmManagementApi, requestSMDurcharbeitCampaign } from "@/lib/api/backend";
 import { subscribeToAuthSessionChanges } from "@/lib/auth/sessionRegistry";
@@ -20,6 +20,7 @@ import { SMDurcharbeitQuestionnairePicker } from "./SMDurcharbeitQuestionnairePi
 import { SMDurcharbeitOwnerTransfer } from "./SMDurcharbeitOwnerTransfer";
 import { SMDurcharbeitQuestionnaireUpdate } from "./SMDurcharbeitQuestionnaireUpdate";
 import { SMDurcharbeitVisitMove } from "./SMDurcharbeitVisitMove";
+import { SMDurcharbeitRowMenu } from "./SMDurcharbeitRowMenu";
 import type { SMDurcharbeitTransferPreview } from "@/types/smSMDurcharbeitTransfer";
 
 const primary = styles.primary;
@@ -290,19 +291,23 @@ export function SmSMDurcharbeitCampaignWorkspace() {
           <span className={styles.fbLabel}>Märkte im {monthName(month)}</span>
           <span className={styles.fbMuted}>{result ? `${result.targets.length} Märkte · ${result.summary.physicalVisits} Besuche` : "Wird geladen…"}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className={styles.fbTabs} role="group" aria-label="Ansicht im Kampagnenmonat"><button type="button" aria-pressed={view === "targets"} onClick={() => setView("targets")}>Monatsziele</button><button type="button" aria-pressed={view === "visits"} onClick={() => setView("visits")}>Abgeschlossene Besuche</button></div>
-          {view === "targets" ? <div className={styles.fbTabs} role="group" aria-label="Marktstatus">
-            {TARGET_FILTERS.map(item => <button key={item.value} type="button" aria-pressed={targetFilter === item.value} onClick={() => setTargetFilter(item.value)}>{item.label} ({result ? tabCounts[item.value] : "…"})</button>)}
-          </div> : null}
-        </div>
+        <div className={styles.fbTabs} role="group" aria-label="Ansicht im Kampagnenmonat"><button type="button" aria-pressed={view === "targets"} onClick={() => setView("targets")}>Monatsziele</button><button type="button" aria-pressed={view === "visits"} onClick={() => setView("visits")}>Abgeschlossene Besuche</button></div>
       </div>
       <div className={styles.fbMarketsInner}>
         {view === "targets" ? <>
           {editableCurrent && selected ? <SMDurcharbeitQuestionnaireUpdate key={`${selected.id}:${month}`} campaignId={selected.id} campaignName={selected.name} month={month} revision={selected.revision} canUpdate={canUpdate} onUpdated={reload} onBusyChange={setBusy} /> : null}
-          <div className={styles.fbFilterBar}>
-            <label className={styles.fbSearch}><Search size={12} /><input aria-label="Märkte im Monat durchsuchen" value={targetQuery} onChange={event => setTargetQuery(event.target.value)} placeholder="Markt, Adresse, Ort oder SM suchen" /></label>
-            <div className={styles.fbChip}><AdminDropdown compact value={smFilter} options={[{ value: "", label: "Alle SMs" }, ...smRows.map(row => ({ value: row.id, label: row.name, description: `${row.total} Märkte` }))]} onChange={setSmFilter} ariaLabel="Nach SM filtern" placeholder="Alle SMs" searchable /></div>
+          <div className={styles.fbFilterBar} role="search" aria-label="Märkte im Monat filtern">
+            <label className={styles.fbSearch}><Search size={12} aria-hidden /><input aria-label="Märkte im Monat durchsuchen" value={targetQuery} onChange={event => setTargetQuery(event.target.value)} placeholder="Markt, Adresse oder Ort suchen" />
+              {targetQuery ? <button type="button" className={styles.fbClear} aria-label="Suche leeren" onClick={() => setTargetQuery("")}><X size={11} aria-hidden /></button> : null}
+            </label>
+            <div className={styles.fbSmFilter} data-active={smFilter ? true : undefined}>
+              <UserRound size={12} className={styles.fbSmIcon} aria-hidden />
+              <AdminDropdown value={smFilter} options={[{ value: "", label: "Alle SMs" }, ...smRows.map(row => ({ value: row.id, label: row.name, description: `${row.total} ${row.total === 1 ? "Markt" : "Märkte"}` }))]} onChange={setSmFilter} ariaLabel="Nach SM filtern" placeholder="Alle SMs" searchable />
+              {smFilter ? <button type="button" className={styles.fbClear} aria-label="SM-Filter entfernen" onClick={() => setSmFilter("")}><X size={11} aria-hidden /></button> : null}
+            </div>
+            <div className={`${styles.fbTabs} ${styles.fbStatusTabs}`} role="group" aria-label="Marktstatus">
+              {TARGET_FILTERS.map(item => <button key={item.value} type="button" aria-pressed={targetFilter === item.value} onClick={() => setTargetFilter(item.value)}>{item.label}<span>{result ? tabCounts[item.value] : "…"}</span></button>)}
+            </div>
           </div>
           {!result ? <div role="status" className={`${styles.loading} motion-safe:animate-pulse`}>{[0, 1, 2].map(id => <div key={id} className={styles.loadingRow} />)}</div>
             : <div className={styles.scrollRegion} role="region" aria-label="Monatsziele der Durcharbeit-Kampagne" tabIndex={0}>
@@ -314,13 +319,13 @@ export function SmSMDurcharbeitCampaignWorkspace() {
                   <span className={styles.fbRowSm}>{target.smName}{target.SMDurcharbeitSmOverride ? <small>Nur {monthName(target.month)}</small> : null}</span>
                   <span className={styles.fbRowCity}>{target.visitCount ? `${target.visitCount} ${target.visitCount === 1 ? "Besuch" : "Besuche"}` : target.market.city}</span>
                   <span className={styles.fbBadge}><span data-tone={tone}>{target.eligibility === "waived" ? "Ausgenommen" : target.completed ? "Erledigt" : target.draftVisitId ? "In Arbeit" : "Offen"}</span></span>
-                  <div className={styles.rowActions}>
-                    {selected.status !== "archived" && selected.endDate >= today() && target.month >= currentMonthStart && !target.completed && !target.draftVisitId ? <button type="button" disabled={!canUpdate || busy} className={secondary} aria-label={`SM für ${target.market.name} wechseln`} onClick={() => { setChangeSmTarget(target); setMonthSm(target.SMDurcharbeitSmOverride ? target.smUserId ?? "automatic" : "automatic"); setReason(""); setError(null); }}>SM wechseln</button> : null}
-                    {target.latestSubmissionId ? <button type="button" className={secondary} onClick={() => setReview({ campaignId: selected.id, month, id: target.latestSubmissionId! })}>Antworten prüfen</button> : null}
-                    {!isCustomer && target.latestVisitId && target.completedThisMonth ? <button type="button" disabled={!canUpdate || busy} className={secondary} aria-label={`Falsch erfassten Besuch bei ${target.market.name} korrigieren`} onClick={() => { setMoveSource(target); setReason(""); setError(null); }}>Markt korrigieren</button> : null}
-                    {target.draftVisitId ? <button type="button" disabled={!canUpdate || busy} onClick={() => { setCancelTarget(target); setReason(""); }} className={secondary}>Entwurf verwerfen</button> : null}
-                    {selected.status !== "archived" && target.month >= currentMonthStart ? <button type="button" disabled={!canUpdate || busy} onClick={() => { setEditTarget(target); setEditEligibility(target.eligibility); setEditScope("month"); setReason(""); }} className={secondary}>Marktstatus</button> : null}
-                  </div>
+                  <SMDurcharbeitRowMenu label={`Aktionen für ${target.market.name}`} items={[
+                    ...(selected.status !== "archived" && selected.endDate >= today() && target.month >= currentMonthStart && !target.completed && !target.draftVisitId ? [{ key: "sm", label: "SM wechseln", disabled: !canUpdate || busy, onSelect: () => { setChangeSmTarget(target); setMonthSm(target.SMDurcharbeitSmOverride ? target.smUserId ?? "automatic" : "automatic"); setReason(""); setError(null); } }] : []),
+                    ...(target.latestSubmissionId ? [{ key: "review", label: "Antworten prüfen", onSelect: () => setReview({ campaignId: selected.id, month, id: target.latestSubmissionId! }) }] : []),
+                    ...(!isCustomer && target.latestVisitId && target.completedThisMonth ? [{ key: "move", label: "Markt korrigieren", disabled: !canUpdate || busy, onSelect: () => { setMoveSource(target); setReason(""); setError(null); } }] : []),
+                    ...(target.draftVisitId ? [{ key: "draft", label: "Entwurf verwerfen", disabled: !canUpdate || busy, onSelect: () => { setCancelTarget(target); setReason(""); } }] : []),
+                    ...(selected.status !== "archived" && target.month >= currentMonthStart ? [{ key: "status", label: "Marktstatus", disabled: !canUpdate || busy, onSelect: () => { setEditTarget(target); setEditEligibility(target.eligibility); setEditScope("month"); setReason(""); } }] : []),
+                  ]} />
                 </li>;
               })}</ul>
               {visibleTargets.length > targetDisplayCount ? <div className="p-4"><button type="button" className={secondary} onClick={() => setTargetDisplay({ key: targetDisplayKey, count: targetDisplayCount + 100 })}>Weitere Märkte · {targetDisplayCount}/{visibleTargets.length}</button></div> : null}

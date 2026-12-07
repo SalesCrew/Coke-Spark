@@ -1,6 +1,6 @@
 # SM Durcharbeit: Besuch vom falschen Markt umhängen (Admin-Korrektur)
 
-Stand 07.12.2026 · nur lokal gebaut, **noch nicht auf Prod**.
+Stand 07.12.2026 · Release auf Prod am 07.12.2026 (Backend Railway, dann Frontend Vercel). Keine Migration, keine Datenänderung.
 
 ## Anlass
 
@@ -16,7 +16,7 @@ SIMPL-Karte „Probleme bei Märkte“ und Meeting vom 24.11.2026. Eine SM hat d
 
 Ort: `/admin/sm/durcharbeit-verplanung`, in der Marktliste des Monats.
 
-1. Bei einem Markt mit Besuch in diesem Monat auf **„Markt korrigieren“** klicken.
+1. Bei einem Markt mit Besuch in diesem Monat das Drei-Punkte-Menü rechts in der Zeile öffnen und **„Markt korrigieren“** wählen.
 2. Den tatsächlich besuchten Markt wählen. Angeboten werden nur offene Märkte derselben Kampagne im selben Monat: nicht ausgenommen, nicht erledigt, kein laufender Besuch.
 3. Die Vorschau zeigt:
    - welcher Markt wieder offen wird (oder erledigt bleibt, wenn es dort weitere Besuche gibt);
@@ -69,8 +69,11 @@ Abgeschlossene Monate und beendete Kampagnen sind **erlaubt**, weil falsche Mär
 - Durcharbeit-Suite danach: nur die 6 vorbestehenden Fehler (`market-sm-user` 1, `markets` 1, `monthly` 3, `sm-user-backfill` 1).
 - Browser-Vorschau: Backend `tests/SMDurcharbeit-visit-move-preview.ts` auf 4037, Frontend auf 3037.
 
+## Marktliste: Aktionen und Filter
+
+Im selben Release wurden die Zeilenaktionen der Marktliste (SM wechseln, Antworten prüfen, Markt korrigieren, Entwurf verwerfen, Marktstatus) in ein Drei-Punkte-Menü rechts je Zeile verschoben (`SMDurcharbeitRowMenu.tsx`). Suche, SM-Filter und Status-Tabs stehen jetzt gemeinsam in einer Werkzeugleiste direkt über der Liste. Ein aktiver SM-Filter ist blau markiert und lässt sich mit × entfernen.
+
 ## Offen
 
-- **Prod:** noch nicht freigegeben. Für einen Release gilt die übliche Reihenfolge Backend, dann Frontend. Eine Migration ist nicht nötig.
 - **GM-Kontext:** Ob die Funktion auch dort kommt, ist laut Meeting noch zu spezifizieren und hier nicht gebaut.
 - **Eva-Marias konkreter Fall:** Die echten Märkte sind unbekannt. Die Korrektur macht ein Admin selbst über die Oberfläche.

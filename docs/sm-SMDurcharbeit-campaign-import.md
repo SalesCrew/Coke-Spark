@@ -83,6 +83,44 @@ Eine Kampagne, die mit dem alten Weg erstellt wurde (`roster_source = registry`)
 
 Das ist sowohl im Integrationstest als auch im Browsertest geprüft.
 
+## SM-Ansicht: jede Kampagne für sich (Fix vom 07.12.2026)
+
+**Anlass:** Am 07.12. zeigte die SM-Startseite „35 von 70 erledigt“. Die Dezember-Ziele der beendeten SPAR DA Tour 2 (19.11.–04.12., schon erledigt) wurden mit der neuen Tour 3 zusammengezählt.
+
+**Regel**, wie bei GM-Kampagnen:
+
+- Eine Kampagne existiert für den SM nur, solange sie läuft: veröffentlicht und heute (Wiener Zeit) zwischen Beginn und Ende.
+- Kampagnen werden nie zusammengezählt oder gemischt.
+
+**Backend:** `GET /sm/smdurcharbeit/targets` filtert mit `SMDurcharbeitCampaignRunningOn(heute)`.
+
+- Kampagnen, die beendet sind oder noch nicht begonnen haben, kommen nicht mehr zurück, auch nicht über `?month=`.
+- `months` enthält nur Monate laufender Kampagnen.
+
+**Startseite (Karte „Durcharbeit“):**
+
+- je laufender Kampagne eine eigene Zeile mit Name, Zeitraum und „X von Y erledigt“;
+- keine Monatssumme.
+
+**Marktliste `/sm/durcharbeit`:**
+
+- immer genau eine Kampagne;
+- bei mehreren laufenden Kampagnen eine Auswahl ohne „Alle Kampagnen“;
+- kein Monatsfilter mehr.
+
+**Unverändert:**
+
+- Admin-Auswertung pro Kampagne und Monat.
+- Erledigt-Stand über den Monatswechsel innerhalb einer Kampagne.
+- Besuchshistorie des SM unter Aktivität.
+- Offene Entwürfe.
+
+**Tests (synthetisch):**
+
+- `npm run test:SMDurcharbeit-running-tours` (Backend): Tour 2 → Tour 3 → zwei gleichzeitige Touren → Ende um Mitternacht in Wien.
+- `npm run test:sm-durcharbeit-tours-view` (Frontend-Gruppierung).
+- Browser-Vorschau: `tests/SMDurcharbeit-running-tours-preview.ts` auf 4037.
+
 ## Verifikation (nur isolierte, synthetische Daten)
 
 - **Abgleich:** `npm run test:sm-durcharbeit-tour-import`, 6 Tests. Abgedeckt sind Normalisierung, Blattwahl, SM-Abgleich, ganze Liste, Weitergabe von Entscheidungen und Duplikate sowie 600×600 Zeilen in unter 4 s.

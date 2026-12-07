@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "test:sm-durcharbeit-tour-import": "node backend/node_modules/tsx/dist/cli.mjs --test tests/sm-SMDurcharbeit-tour-import.test.ts",
+    "test:sm-durcharbeit-tours-view": "node backend/node_modules/tsx/dist/cli.mjs --test tests/sm-SMDurcharbeit-tours-view.test.ts",
     "test:sm-durcharbeit-export": "node backend/node_modules/tsx/dist/cli.mjs --test tests/sm-SMDurcharbeit-report-export.test.ts tests/sm-SMDurcharbeit-export.integration.test.ts src/lib/exports/smQuestionnaireExport.test.ts backend/src/SMDurcharbeit-report.integration.test.ts",
     "dev": "next dev --webpack",
     "build": "next build --webpack",

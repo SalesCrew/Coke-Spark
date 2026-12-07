@@ -10,6 +10,25 @@ export function SMDurcharbeitTargetProgress(targets: SMDurcharbeitTarget[]) {
   return { required: required.length, completed: required.filter(target => target.completed).length };
 }
 
+export type SMDurcharbeitTour = { campaignId: string; name: string; startDate: string; endDate: string; targets: SMDurcharbeitTarget[] };
+
+/** Like GM campaigns, every running tour stands on its own: progress and lists are never summed across tours. */
+export function SMDurcharbeitTours(targets: SMDurcharbeitTarget[]): SMDurcharbeitTour[] {
+  const tours = new Map<string, SMDurcharbeitTour>();
+  for (const target of targets) {
+    const tour = tours.get(target.campaignId) ?? { campaignId: target.campaignId, name: target.campaignName, startDate: target.startDate, endDate: target.endDate, targets: [] };
+    tour.targets.push(target);
+    tours.set(target.campaignId, tour);
+  }
+  return [...tours.values()].sort((a, b) => a.startDate.localeCompare(b.startDate) || a.name.localeCompare(b.name, "de-AT") || a.campaignId.localeCompare(b.campaignId));
+}
+
+/** "07.12.–23.12.2026"; the year appears once unless the tour crosses a year. */
+export function SMDurcharbeitTourPeriod(tour: Pick<SMDurcharbeitTour, "startDate" | "endDate">) {
+  const [startYear, startMonth, startDay] = tour.startDate.split("-"), [endYear, endMonth, endDay] = tour.endDate.split("-");
+  return `${startDay}.${startMonth}.${startYear === endYear ? "" : startYear}–${endDay}.${endMonth}.${endYear}`;
+}
+
 /** Preserve the established start/resume/history boundaries when moving the list. */
 export function SMDurcharbeitTargetAction(target: SMDurcharbeitTarget, currentMonth: string) {
   const ownHistory = target.latestVisitSmUserId === target.smUserId ? target.latestVisitId

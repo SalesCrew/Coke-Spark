@@ -32,12 +32,13 @@ export function useSmSMDurcharbeitTargets(monthSelection: string | null = null) 
     window.addEventListener("online", visible);
     document.addEventListener("visibilitychange", visible);
     const refresh = window.setInterval(visible, 30_000);
-    let knownMonth = smHomeDate().slice(0, 7);
+    // Tours start and end on single days, so the list reloads at every Vienna day rollover.
+    let knownDay = smHomeDate();
     let boundary: ReturnType<typeof setTimeout>;
     const atMidnight = () => {
       boundary = setTimeout(() => {
-        const month = smHomeDate().slice(0, 7);
-        if (month !== knownMonth) { knownMonth = month; reload(); }
+        const day = smHomeDate();
+        if (day !== knownDay) { knownDay = day; reload(); }
         atMidnight();
       }, smHomeDayRolloverDelay());
     };

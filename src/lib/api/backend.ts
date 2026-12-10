@@ -4010,6 +4010,7 @@ export type AdminIppAdjustmentEvent = {
   baseCalculatedIpp: number;
   baseSampleCount: number;
   baseFingerprint: string;
+  baseScope?: "regular" | "legacy";
   reason: string;
   createdByUserId: string;
   createdByName: string;
@@ -4035,6 +4036,8 @@ export type AdminIppGmPeriodRow = {
   calculationSource: "finalized" | "live" | "live_fallback" | "no_data";
   adjustment: AdminIppAdjustmentEvent | null;
   adjustmentIsStale: boolean;
+  /** Latest stored correction event, also a reset or one not applied in this view. Optional for older backends. */
+  latestRevisionNumber?: number | null;
 };
 export type AdminIppPeriodOption = {
   id: string;

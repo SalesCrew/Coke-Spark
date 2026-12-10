@@ -21,7 +21,9 @@ function fmtIpp(value: number): string {
 }
 
 function latestRevision(row: AdminIppGmPeriodRow): number | null {
-  return row.adjustment?.revisionNumber ?? null;
+  // After a reset, or in a RED month where an older correction is not applied, the latest stored event is not
+  // row.adjustment. Saving must still name it, otherwise the backend rejects the save as changed meanwhile.
+  return row.latestRevisionNumber !== undefined ? row.latestRevisionNumber : row.adjustment?.revisionNumber ?? null;
 }
 
 function eventLabel(event: AdminIppAdjustmentEvent): string {

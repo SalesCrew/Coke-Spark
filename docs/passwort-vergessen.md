@@ -8,6 +8,15 @@ Ein gemeinsamer Ablauf für GM, SM, Admin, SM-Admin und Kunde über Supabase Aut
 
 Links der Supabase-Standardvorlage (`#access_token=…`) und ältere `?code=`-Links funktionieren weiter.
 
+## Vercel-Einstellungen
+
+Im Projekt `coke-spark` müssen für Production gesetzt sein, bevor gebaut wird:
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` (der öffentliche Schlüssel, nie der `service_role`-Schlüssel)
+
+Next.js schreibt beide Werte beim Build fest in die Seite. Am 14.12.2026 fehlten sie im Live-Build: `/auth/passwort-vergessen` und `/auth/reset-password` stürzten beim Öffnen mit „supabaseUrl is required“ ab, und in den Auth-Logs gab es in sieben Tagen keine Reset-Anfrage. Der Login war nicht betroffen, weil er über das Backend läuft.
+
 ## Supabase-Einstellungen
 
 - Eigenes SMTP muss aktiv sein. Ohne eigenes SMTP liefert Supabase nur an Mitglieder des Supabase-Teams.

@@ -1,9 +1,17 @@
 "use client";
 
 import { Inter_Tight } from "next/font/google";
-import { Suspense, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
+import {
+  newPasswordProblem,
+  OFFLINE,
+  passwordSaveError,
+  readRecoveryLink,
+  RECOVERY_LINK_EXPIRED,
+  RECOVERY_LINK_MISSING,
+} from "@/lib/auth/passwordRecovery";
 import { createClient, createRecoveryClient } from "@/lib/supabase/client";
 import "../../../components/login.css";
 
@@ -14,20 +22,34 @@ const loginFont = Inter_Tight({
 
 type ResetStage = "checking" | "ready" | "saving" | "done" | "invalid";
 
-function sanitizeReturnTo(value: string | null): string {
-  const candidate = String(value || "").trim();
-  return candidate.startsWith("/") ? candidate : "/";
+type Recovery = {
+  supabase: ReturnType<typeof createRecoveryClient>;
+  /** Still to be verified, which uses the link up. Null once a recovery session exists. */
+  tokenHash: string | null;
+  invalid: string | null;
+};
+
+async function openRecoveryLink(): Promise<Recovery> {
+  const link = readRecoveryLink(window.location.search, window.location.hash);
+  // Keep the one-time token out of the address bar, the history and any later referrer.
+  window.history.replaceState(window.history.state, "", window.location.pathname);
+
+  // A `?code=` link needs the verifier that the older request page stored in this browser's cookies.
+  const supabase = link.kind === "code" ? createClient() : createRecoveryClient();
+  if (link.kind === "token") return { supabase, tokenHash: link.tokenHash, invalid: null };
+  if (link.kind === "missing") return { supabase, tokenHash: null, invalid: RECOVERY_LINK_MISSING };
+  if (link.kind === "expired") return { supabase, tokenHash: null, invalid: RECOVERY_LINK_EXPIRED };
+
+  const { error } = link.kind === "code"
+    ? await supabase.auth.exchangeCodeForSession(link.code)
+    : await supabase.auth.setSession({ access_token: link.accessToken, refresh_token: link.refreshToken });
+  if (error) return { supabase, tokenHash: null, invalid: error.status === 0 ? OFFLINE : RECOVERY_LINK_EXPIRED };
+  return { supabase, tokenHash: null, invalid: null };
 }
 
-function ResetPasswordInner() {
+export default function ResetPasswordPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const recoveryCode = searchParams.get("code");
-  const returnTo = useMemo(() => sanitizeReturnTo(searchParams.get("returnTo")), [searchParams]);
-  const supabase = useMemo(
-    () => recoveryCode ? createClient() : createRecoveryClient(),
-    [recoveryCode],
-  );
+  const recovery = useRef<Promise<Recovery> | null>(null);
   const [stage, setStage] = useState<ResetStage>("checking");
   const [error, setError] = useState<string | null>(null);
   const [password, setPassword] = useState("");
@@ -37,94 +59,52 @@ function ResetPasswordInner() {
 
   useEffect(() => {
     let mounted = true;
-
-    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!mounted) return;
-      if (event === "PASSWORD_RECOVERY" || (event === "SIGNED_IN" && session)) {
-        setStage("ready");
-        setError(null);
-      }
-    });
-
-    const init = async () => {
-      try {
-        setStage("checking");
-        setError(null);
-
-        if (recoveryCode) {
-          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(recoveryCode);
-          if (exchangeError) {
-            const message = String(exchangeError.message || "");
-            if (/pkce code verifier not found/i.test(message)) {
-              throw new Error("Dieser ältere Link ist browsergebunden. Bitte fordere einen neuen Reset-Link an; neue Links funktionieren auch auf einem anderen Gerät.");
-            }
-            throw exchangeError;
-          }
-        }
-
-        const { data, error: sessionError } = await supabase.auth.getSession();
-        if (sessionError) throw sessionError;
+    recovery.current ??= openRecoveryLink();
+    recovery.current.then(
+      ({ invalid }) => {
         if (!mounted) return;
-        if (data.session) {
-          setStage("ready");
-          return;
-        }
-
-        const hash = window.location.hash || "";
-        const hasRecoveryHash = /access_token=|type=recovery/i.test(hash);
-        if (hasRecoveryHash) {
-          await new Promise((resolve) => setTimeout(resolve, 650));
-          const retry = await supabase.auth.getSession();
-          if (!mounted) return;
-          if (retry.data.session) {
-            setStage("ready");
-            return;
-          }
-        }
-
-        setStage("invalid");
-        setError("Der Link ist ungültig oder abgelaufen. Bitte fordere einen neuen Reset-Link an.");
-      } catch (err) {
+        setStage(invalid ? "invalid" : "ready");
+        setError(invalid);
+      },
+      () => {
         if (!mounted) return;
         setStage("invalid");
-        setError(err instanceof Error ? err.message : "Recovery-Link konnte nicht verarbeitet werden.");
-      }
-    };
-
-    void init();
-
+        setError(RECOVERY_LINK_EXPIRED);
+      },
+    );
     return () => {
       mounted = false;
-      listener.subscription.unsubscribe();
     };
-  }, [recoveryCode, supabase]);
+  }, []);
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
-    setError(null);
+    const problem = newPasswordProblem(password, confirmPassword);
+    setError(problem);
+    if (problem || !recovery.current) return;
 
-    if (password.length < 8) {
-      setError("Bitte mindestens 8 Zeichen verwenden.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("Passwörter stimmen nicht überein.");
-      return;
-    }
-
+    setStage("saving");
     try {
-      setStage("saving");
+      const current = await recovery.current;
+      const { supabase } = current;
+      if (current.tokenHash) {
+        const { error: verifyError } = await supabase.auth.verifyOtp({ type: "recovery", token_hash: current.tokenHash });
+        if (verifyError) throw verifyError;
+        current.tokenHash = null;
+      }
       const { error: updateError } = await supabase.auth.updateUser({ password });
       if (updateError) throw updateError;
-      await supabase.auth.signOut();
+      // The password is saved at this point, so a failed sign-out must not look like a failed save.
+      await supabase.auth.signOut().catch(() => undefined);
       setStage("done");
     } catch (err) {
-      setStage("ready");
-      setError(err instanceof Error ? err.message : "Passwort konnte nicht gespeichert werden.");
+      const { linkDead, message } = passwordSaveError(err as Parameters<typeof passwordSaveError>[0]);
+      setStage(linkDead ? "invalid" : "ready");
+      setError(message);
     }
   };
 
-  const goToLogin = () => router.push(returnTo);
+  const goToLogin = () => router.push("/");
 
   return (
     <div className={`${loginFont.className} cs-login-page`}>
@@ -174,17 +154,17 @@ function ResetPasswordInner() {
             {stage === "checking" && (
               <div className="cs-help" style={{ justifyContent: "center", color: "rgba(0,0,0,0.62)" }}>
                 <Loader2 size={15} className="animate-spin" />
-                Recovery-Link wird geprüft...
+                Link wird geprüft...
               </div>
             )}
 
             {stage === "invalid" && (
               <div className="cs-fields">
-                <div className="cs-help" role="alert">{error || "Der Link ist ungültig."}</div>
+                <div className="cs-help" role="alert">{error}</div>
                 <button
                   type="button"
                   className="cs-primary"
-                  onClick={() => router.push(`/auth/passwort-vergessen?returnTo=${encodeURIComponent(returnTo)}`)}
+                  onClick={() => router.push("/auth/passwort-vergessen")}
                 >
                   <span className="cs-primary-label">Neuen Link anfordern</span>
                 </button>
@@ -246,7 +226,7 @@ function ResetPasswordInner() {
 
             {stage === "done" && (
               <div className="cs-fields">
-                <div className="cs-help" style={{ color: "#047857", background: "rgba(16,185,129,0.08)", borderColor: "rgba(16,185,129,0.2)" }}>
+                <div className="cs-help" role="status" style={{ color: "#047857", background: "rgba(16,185,129,0.08)", borderColor: "rgba(16,185,129,0.2)" }}>
                   <CheckCircle2 size={14} />
                   Passwort wurde geändert. Du kannst dich jetzt einloggen.
                 </div>
@@ -259,13 +239,5 @@ function ResetPasswordInner() {
         </section>
       </main>
     </div>
-  );
-}
-
-export default function ResetPasswordPage() {
-  return (
-    <Suspense fallback={<div className={`${loginFont.className} cs-login-page`} />}>
-      <ResetPasswordInner />
-    </Suspense>
   );
 }

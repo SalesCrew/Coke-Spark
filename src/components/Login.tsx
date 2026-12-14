@@ -170,7 +170,7 @@ export default function Login({
                   <label htmlFor="cs-pass" className="cs-label">
                     Password
                     <button type="button" className="cs-link hint" onClick={() => onForgot?.(email.trim())}>
-                      Forgot?
+                      Passwort vergessen?
                     </button>
                   </label>
                   <div className={"cs-input-wrap" + (error ? " has-error" : "")}>

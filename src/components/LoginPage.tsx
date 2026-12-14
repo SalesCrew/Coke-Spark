@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Login from "@/components/Login";
 import { fetchGmKpiSummary, loginWithBackend, saveAuthSession } from "@/lib/api/backend";
+import { readRecoveryLink, RECOVERY_PATH } from "@/lib/auth/passwordRecovery";
 
 const loginFont = Inter_Tight({
   subsets: ["latin"],
@@ -15,16 +16,9 @@ export default function LoginPage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const hash = window.location.hash || "";
-    const params = new URLSearchParams(window.location.search || "");
-    const type = String(params.get("type") || "").toLowerCase();
-    const hasRecoveryHash = /access_token=|type=recovery/i.test(hash);
-    const hasRecoveryQuery = type === "recovery" || params.has("token_hash") || params.has("code");
-    if (!hasRecoveryHash && !hasRecoveryQuery) return;
-
-    const query = params.toString();
-    router.replace(`/auth/reset-password${query ? `?${query}` : ""}${hash}`);
+    // Supabase falls back to the start page when a link's target is not on its allow list.
+    const { search, hash } = window.location;
+    if (readRecoveryLink(search, hash).kind !== "missing") router.replace(`${RECOVERY_PATH}${search}${hash}`);
   }, [router]);
 
   return (

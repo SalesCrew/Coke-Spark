@@ -642,7 +642,7 @@ export function CollapsibleMenu({
     <>
       {messagesOpen || actionBriefingsOpen ? <button type="button" tabIndex={-1} aria-label={actionBriefingsOpen?"Aktionsbriefings schließen":"Nachrichten schließen"}
         onClick={() => { select(null); containerRef.current?.focus({ preventScroll: true }); }}
-        className="fixed inset-0 -z-10 cursor-default bg-black/10" /> : null}
+        className="pointer-events-auto fixed inset-0 -z-10 cursor-default bg-black/10" /> : null}
       {settingsOpen && (
         <div
           data-gm-text-scale-ignore="true"
@@ -687,7 +687,7 @@ export function CollapsibleMenu({
       )}
 
       <div
-        className="relative mx-auto px-6"
+        className="pointer-events-auto relative mx-auto px-6"
         style={{
           maxWidth: chatOpen ? kurtiMaxWidth : 420,
           transition: "max-width 480ms cubic-bezier(0.32,0.72,0,1)",

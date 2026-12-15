@@ -526,7 +526,7 @@ function GMDashboardContent() {
       </div>
 
       <div
-        className="mx-auto px-6 pt-6 lg:px-10 lg:pt-8"
+        className="mx-auto px-6 pb-20 pt-6 lg:px-10 lg:pt-8"
         style={{ maxWidth: 960, position: "relative", zIndex: 1 }}
       >
         <div className="grid gap-5 min-[700px]:grid-cols-2 min-[700px]:items-start">
@@ -587,7 +587,8 @@ function GMDashboardContent() {
         </div>
       </div>
 
-      <div className="fixed bottom-6 left-0 right-0 z-50">
+      {/* The full-width bar must not swallow clicks beside the menu (e.g. a card's confirm button). */}
+      <div className="pointer-events-none fixed bottom-6 left-0 right-0 z-50">
         <GmHomeMenu
           items={GM_MENU_ITEMS}
           enableKurti

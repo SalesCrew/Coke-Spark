@@ -921,7 +921,7 @@ export default function GmProfilPage() {
         ) : null}
       </div>
 
-      <div className="fixed bottom-6 left-0 right-0 z-50">
+      <div className="pointer-events-none fixed bottom-6 left-0 right-0 z-50">
         <GmHomeMenu
           items={GM_MENU_ITEMS}
           enableKurti

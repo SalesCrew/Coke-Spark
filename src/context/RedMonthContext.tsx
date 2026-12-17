@@ -29,7 +29,7 @@ type RedMonthContextValue = {
   refreshCurrent: () => Promise<void>;
   loadCalendar: (input?: { from?: string; to?: string }) => Promise<void>;
   loadYears: () => Promise<void>;
-  previewYear: (input: { redYear: number; anchorStart: string; cycleWeeks: number[]; periodCount: number; timezone?: string }) => Promise<RedMonthPeriod[]>;
+  previewYear: (input: { redYear: number; anchorStart: string; cycleWeeks: number[]; periodCount: number; timezone?: string; yearId?: string }) => Promise<{ periods: RedMonthPeriod[]; overlap: string | null }>;
   createYear: (input: { redYear: number; anchorStart: string; cycleWeeks: number[]; periodCount: number; timezone?: string; status?: "draft" | "active" | "locked" }) => Promise<void>;
   updateYear: (id: string, input: { anchorStart: string; cycleWeeks: number[]; periodCount: number; timezone?: string }) => Promise<void>;
   activateYear: (id: string) => Promise<void>;
@@ -94,9 +94,8 @@ export function RedMonthProvider({ children, autoRefresh = false }: { children: 
     }
   }, []);
 
-  const previewYear = useCallback(async (input: { redYear: number; anchorStart: string; cycleWeeks: number[]; periodCount: number; timezone?: string }) => {
-    const data = await previewRedMonthYear(input);
-    return data.periods;
+  const previewYear = useCallback(async (input: { redYear: number; anchorStart: string; cycleWeeks: number[]; periodCount: number; timezone?: string; yearId?: string }) => {
+    return previewRedMonthYear(input);
   }, []);
 
   const createYear = useCallback(async (input: { redYear: number; anchorStart: string; cycleWeeks: number[]; periodCount: number; timezone?: string; status?: "draft" | "active" | "locked" }) => {

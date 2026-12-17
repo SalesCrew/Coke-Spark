@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Calendar, CheckCircle2, Lock, Pencil, Plus, X } from "lucide-react";
 import { useRedMonth } from "@/context/RedMonthContext";
+import { BackendApiError } from "@/lib/api/backend";
 import type { RedMonthPeriod, RedMonthYear } from "@/types/red-month";
 
 function formatDate(ymd: string): string {
@@ -30,6 +31,30 @@ function alignToMonday(date: Date): Date {
   const distanceToMonday = (copy.getDay() + 6) % 7;
   copy.setDate(copy.getDate() - distanceToMonday);
   return copy;
+}
+
+// 12 periods of 4/4/5 weeks = 52 weeks, so a new year ends where the next one begins.
+const DEFAULT_NEW_YEAR_PERIOD_COUNT = 12;
+
+type RedYearShape = { redYear: number | null; anchorStart: string; cycleWeeks: number[]; periodCount: number };
+
+/** Monday after the last period of the given year. */
+function anchorAfterYear(year: RedYearShape): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(year.anchorStart) || year.cycleWeeks.length === 0 || year.periodCount <= 0) return null;
+  const [rawYear, rawMonth, rawDay] = year.anchorStart.split("-").map(Number);
+  let weeks = 0;
+  for (let index = 0; index < year.periodCount; index += 1) weeks += year.cycleWeeks[index % year.cycleWeeks.length] ?? 0;
+  return toYmd(new Date(rawYear ?? 0, (rawMonth ?? 1) - 1, (rawDay ?? 1) + weeks * 7));
+}
+
+function defaultCreateAnchor(config: RedYearShape | null | undefined, years: RedYearShape[], targetYear: number): string {
+  const previous = years.find((year) => year.redYear === targetYear - 1) ?? (config?.redYear === targetYear - 1 ? config : null);
+  return (previous && anchorAfterYear(previous)) ?? defaultNextAnchor(config?.anchorStart, targetYear);
+}
+
+function saveErrorMessage(error: unknown, fallback: string): string {
+  // Rule violations (overlap, year exists) carry a message for the admin; anything else stays generic.
+  return error instanceof BackendApiError && error.status >= 400 && error.status < 500 && error.message ? error.message : fallback;
 }
 
 function defaultNextAnchor(currentAnchor: string | null | undefined, nextYear: number): string {
@@ -246,10 +271,11 @@ export function RedMonthHeaderControl() {
   const [editingYearId, setEditingYearId] = useState<string | null>(null);
   const nextYear = (config?.redYear ?? new Date().getFullYear()) + 1;
   const [redYearDraft, setRedYearDraft] = useState(String(nextYear));
-  const [anchorStart, setAnchorStart] = useState(defaultNextAnchor(config?.anchorStart, nextYear));
+  const [anchorStart, setAnchorStart] = useState(defaultCreateAnchor(config, years, nextYear));
   const [cycleDraft, setCycleDraft] = useState("4/4/5");
-  const [periodCountDraft, setPeriodCountDraft] = useState("13");
+  const [periodCountDraft, setPeriodCountDraft] = useState(String(DEFAULT_NEW_YEAR_PERIOD_COUNT));
   const [formError, setFormError] = useState<string | null>(null);
+  const [previewOverlap, setPreviewOverlap] = useState<string | null>(null);
   const [previewPeriods, setPreviewPeriods] = useState<RedMonthPeriod[]>([]);
   const activeYear = years.find((year) => year.id === current?.redMonthYearId) ?? null;
   const currentYear = current?.year ?? new Date().getFullYear();
@@ -266,19 +292,23 @@ export function RedMonthHeaderControl() {
     const derivedNextYear = (config.redYear ?? new Date().getFullYear()) + 1;
     if (mode === "view") {
       setRedYearDraft(String(derivedNextYear));
-      setAnchorStart(defaultNextAnchor(config.anchorStart, derivedNextYear));
+      setAnchorStart(defaultCreateAnchor(config, years, derivedNextYear));
       setCycleDraft((config.cycleWeeks.length > 0 ? config.cycleWeeks : [4, 4, 5]).join("/"));
-      setPeriodCountDraft(String(config.periodCount || 13));
+      setPeriodCountDraft(String(DEFAULT_NEW_YEAR_PERIOD_COUNT));
     }
-  }, [config, mode]);
+  }, [config, mode, years]);
 
   useEffect(() => {
-    if (mode === "view") return;
+    if (mode === "view") {
+      setPreviewOverlap(null);
+      return;
+    }
     const redYear = Number(redYearDraft);
     const cycleWeeks = parseCycleDraft(cycleDraft);
     const periodCount = Number(periodCountDraft);
     if (!Number.isFinite(redYear) || !anchorStart || cycleWeeks.length === 0 || !Number.isFinite(periodCount) || periodCount <= 0) {
       setPreviewPeriods([]);
+      setPreviewOverlap(null);
       return;
     }
     let cancelled = false;
@@ -288,17 +318,22 @@ export function RedMonthHeaderControl() {
       cycleWeeks,
       periodCount: Math.floor(periodCount),
       timezone: config?.timezone ?? "Europe/Vienna",
+      ...(mode === "edit" && editingYearId ? { yearId: editingYearId } : {}),
     })
-      .then((periods) => {
-        if (!cancelled) setPreviewPeriods(periods);
+      .then(({ periods, overlap }) => {
+        if (cancelled) return;
+        setPreviewPeriods(periods);
+        setPreviewOverlap(overlap);
       })
       .catch(() => {
-        if (!cancelled) setPreviewPeriods([]);
+        if (cancelled) return;
+        setPreviewPeriods([]);
+        setPreviewOverlap(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [anchorStart, config?.timezone, cycleDraft, mode, periodCountDraft, previewYear, redYearDraft]);
+  }, [anchorStart, config?.timezone, cycleDraft, editingYearId, mode, periodCountDraft, previewYear, redYearDraft]);
 
   const summaryLabel = useMemo(() => {
     if (!current) return "RED-Monat wird geladen";
@@ -310,9 +345,9 @@ export function RedMonthHeaderControl() {
     setMode("create");
     setEditingYearId(null);
     setRedYearDraft(String(targetYear));
-    setAnchorStart(defaultNextAnchor(config?.anchorStart, targetYear));
+    setAnchorStart(defaultCreateAnchor(config, years, targetYear));
     setCycleDraft((config?.cycleWeeks.length ? config.cycleWeeks : [4, 4, 5]).join("/"));
-    setPeriodCountDraft(String(config?.periodCount || 13));
+    setPeriodCountDraft(String(DEFAULT_NEW_YEAR_PERIOD_COUNT));
     setFormError(null);
   };
 
@@ -356,8 +391,8 @@ export function RedMonthHeaderControl() {
       await loadYears();
       await loadCalendar({ from: yearRange.from, to: yearRange.to });
       setMode("view");
-    } catch {
-      setFormError(mode === "edit" ? "RED-Jahr konnte nicht gespeichert werden." : "RED-Jahr konnte nicht erstellt werden.");
+    } catch (saveError) {
+      setFormError(saveErrorMessage(saveError, mode === "edit" ? "RED-Jahr konnte nicht gespeichert werden." : "RED-Jahr konnte nicht erstellt werden."));
     }
   };
 
@@ -484,9 +519,9 @@ export function RedMonthHeaderControl() {
               </div>
             </div>
 
-            {(formError || error) && (
+            {(formError || previewOverlap || error) && (
               <div style={{ padding: "9px 16px", borderBottom: "1px solid rgba(220,38,38,0.16)", background: "rgba(220,38,38,0.05)", color: "#b91c1c", fontSize: 10, fontWeight: 700 }}>
-                {formError ?? error}
+                {formError ?? previewOverlap ?? error}
               </div>
             )}
 
@@ -525,7 +560,7 @@ export function RedMonthHeaderControl() {
                   </label>
                   <button
                     onClick={() => void handleSaveYear()}
-                    disabled={saving}
+                    disabled={saving || Boolean(previewOverlap)}
                     style={{
                       border: "none",
                       borderRadius: 8,
@@ -535,8 +570,8 @@ export function RedMonthHeaderControl() {
                       color: "#fff",
                       background: "linear-gradient(to bottom,#DC2626,#b91c1c)",
                       boxShadow: "inset 0 1px 0 rgba(255,255,255,0.35), 0 8px 18px rgba(185,28,28,0.18)",
-                      cursor: saving ? "default" : "pointer",
-                      opacity: saving ? 0.8 : 1,
+                      cursor: saving || previewOverlap ? "default" : "pointer",
+                      opacity: saving ? 0.8 : previewOverlap ? 0.45 : 1,
                       fontFamily: "inherit",
                       whiteSpace: "nowrap",
                     }}

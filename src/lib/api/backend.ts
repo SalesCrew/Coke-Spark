@@ -6577,15 +6577,18 @@ export async function previewRedMonthYear(input: {
   cycleWeeks: number[];
   periodCount: number;
   timezone?: string;
-}): Promise<{ periods: RedMonthPeriod[] }> {
+  yearId?: string;
+}): Promise<{ periods: RedMonthPeriod[]; overlap: string | null }> {
   const data = (await authedFetch("/admin/red-month/years/preview", {
     method: "POST",
     body: JSON.stringify(input),
   })) as {
     periods?: BackendRedMonthPeriod[];
+    overlap?: unknown;
   };
   return {
     periods: (data.periods ?? []).map(mapBackendRedMonthPeriod),
+    overlap: typeof data.overlap === "string" && data.overlap.trim() ? data.overlap : null,
   };
 }
 

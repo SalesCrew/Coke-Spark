@@ -7,6 +7,7 @@ import { SmManagementReportExportButton } from "@/components/admin/sm/SmManageme
 import { AdminSidenav } from "@/components/ui/AdminSidenav";
 import { ModuleEditor } from "@/components/admin/ModuleEditor";
 import { FragebogenEditor } from "@/components/admin/FragebogenEditor";
+import { QuestionEditDecisionHost } from "@/components/admin/QuestionEditDecisionDialog";
 import { KuehlerModuleEditor } from "@/components/admin/KuehlerModuleEditor";
 import { KuehlerFragebogenEditor } from "@/components/admin/KuehlerFragebogenEditor";
 import { MhdModuleEditor } from "@/components/admin/MhdModuleEditor";
@@ -1242,6 +1243,9 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
           </main>
         </div>
         {isFullAdmin ? <AnswerChangeRequestFlap key={adminWorkspace} workspace={adminWorkspace} /> : null}
+
+        {/* Asks before an edited saved question is saved (new question here vs. edit everywhere) */}
+        <QuestionEditDecisionHost />
 
         {/* Fragebogen modals */}
         {moduleEditorOpen && (

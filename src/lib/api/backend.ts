@@ -74,6 +74,8 @@ import {
   sanitizeSmVisitPayloadForPersistentCache,
 } from "@/lib/sm/privacyCache";
 
+import { withQuestionEditDecisions } from "@/lib/question-edit-decisions";
+
 export type LoginRole = "gm" | "sm" | "admin" | "sm_admin" | "kunde";
 export type { AuthSessionPayload };
 
@@ -5788,11 +5790,13 @@ export async function fetchModules(scope: FragebogenScope): Promise<Module[]> {
 }
 
 export async function createModule(scope: FragebogenScope, module: Module & { sectionKeywords?: Array<"standard" | "flex" | "billa"> }): Promise<Module> {
-  const data = (await authedFetch(`/admin/modules/${scope}`, {
-    method: "POST",
-    body: JSON.stringify(module),
-  })) as { module: Module };
-  return normalizeModule(data.module);
+  return withQuestionEditDecisions(async (questionEditDecisions) => {
+    const data = (await authedFetch(`/admin/modules/${scope}`, {
+      method: "POST",
+      body: JSON.stringify(questionEditDecisions ? { ...module, questionEditDecisions } : module),
+    })) as { module: Module };
+    return normalizeModule(data.module);
+  });
 }
 
 type ModuleSaveStatusResponse = {
@@ -5849,18 +5853,21 @@ async function performModuleUpdate(
   if (typeof module.revision !== "number" || !Number.isInteger(module.revision) || module.revision < 1) {
     throw new Error("Das Modul muss vor dem Speichern neu geladen werden.");
   }
-  const mutationToken = crypto.randomUUID();
-  try {
-    const data = (await authedFetch(`/admin/modules/${scope}/${module.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ ...module, mutationToken }),
-    })) as { module?: Module; status?: "pending" };
-    if (data.module) return normalizeModule(data.module);
-    return recoverModuleSave(scope, module.id, mutationToken);
-  } catch (error) {
-    if (!(error instanceof BackendTimeoutError)) throw error;
-    return recoverModuleSave(scope, module.id, mutationToken);
-  }
+  return withQuestionEditDecisions(async (questionEditDecisions) => {
+    // Every attempt is a new save request, so it gets its own token.
+    const mutationToken = crypto.randomUUID();
+    try {
+      const data = (await authedFetch(`/admin/modules/${scope}/${module.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ ...module, mutationToken, ...(questionEditDecisions ? { questionEditDecisions } : {}) }),
+      })) as { module?: Module; status?: "pending" };
+      if (data.module) return normalizeModule(data.module);
+      return recoverModuleSave(scope, module.id, mutationToken);
+    } catch (error) {
+      if (!(error instanceof BackendTimeoutError)) throw error;
+      return recoverModuleSave(scope, module.id, mutationToken);
+    }
+  });
 }
 
 export function updateModuleBackend(
@@ -5927,11 +5934,13 @@ export async function createFragebogen(
   fragebogen: Fragebogen & { sectionKeywords?: Array<"standard" | "flex" | "billa"> },
 ): Promise<Fragebogen> {
   const payload = toFragebogenWritePayload(fragebogen);
-  const data = (await authedFetch(`/admin/fragebogen/${scope}`, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  })) as { fragebogen: Fragebogen };
-  return normalizeFragebogen(data.fragebogen);
+  return withQuestionEditDecisions(async (questionEditDecisions) => {
+    const data = (await authedFetch(`/admin/fragebogen/${scope}`, {
+      method: "POST",
+      body: JSON.stringify(questionEditDecisions ? { ...payload, questionEditDecisions } : payload),
+    })) as { fragebogen: Fragebogen };
+    return normalizeFragebogen(data.fragebogen);
+  });
 }
 
 export async function updateFragebogenBackend(
@@ -5939,10 +5948,10 @@ export async function updateFragebogenBackend(
   fragebogen: Fragebogen & { sectionKeywords?: Array<"standard" | "flex" | "billa"> },
 ): Promise<Fragebogen> {
   const payload = toFragebogenWritePayload(fragebogen);
-  const data = await authedFetch(`/admin/fragebogen/${scope}/${fragebogen.id}`, {
+  const data = await withQuestionEditDecisions((questionEditDecisions) => authedFetch(`/admin/fragebogen/${scope}/${fragebogen.id}`, {
     method: "PATCH",
-    body: JSON.stringify(payload),
-  });
+    body: JSON.stringify(questionEditDecisions ? { ...payload, questionEditDecisions } : payload),
+  }));
   const persisted = data && typeof data === "object" && "fragebogen" in data
     ? (data as { fragebogen?: Fragebogen }).fragebogen
     : undefined;

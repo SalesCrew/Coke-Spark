@@ -5846,10 +5846,17 @@ async function recoverModuleSave(
   throw new Error("Der Speichervorgang läuft noch. Bitte nicht erneut speichern und das Modul in Kürze neu laden.");
 }
 
+const SAVED_MODULE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function performModuleUpdate(
   scope: FragebogenScope,
   module: Module & { sectionKeywords?: Array<"standard" | "flex" | "billa"> },
 ): Promise<Module> {
+  // A module that is still being created has a temporary ID; the server would refuse it as
+  // "Ungültige Modul-ID." before it could ask about edited questions.
+  if (!SAVED_MODULE_ID.test(module.id)) {
+    throw new Error("Dieses Modul ist noch nicht fertig angelegt. Bitte die Seite neu laden und das Modul erneut öffnen.");
+  }
   if (typeof module.revision !== "number" || !Number.isInteger(module.revision) || module.revision < 1) {
     throw new Error("Das Modul muss vor dem Speichern neu geladen werden.");
   }

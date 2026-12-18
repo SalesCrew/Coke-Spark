@@ -34,7 +34,7 @@ import {
 import { typeLabel, typeBadgeColor, QUESTION_TYPES } from "@/utils/fragebogen";
 import type { Question, Module, Fragebogen } from "@/types/fragebogen";
 import { SpezialfrageEditor } from "@/components/admin/SpezialfrageEditor";
-import { fetchCampaigns, fetchPhotoTags, readAuthSession } from "@/lib/api/backend";
+import { duplicateModuleBackend, fetchCampaigns, fetchPhotoTags, readAuthSession } from "@/lib/api/backend";
 import { exportFragebogenExcel } from "@/lib/exports/planningExports";
 
 type Tab = "fragen" | "module" | "fragebogen";
@@ -738,7 +738,7 @@ function ModuleDeleteDialog({
 function ModuleCard({ module, onEdit, onDuplicate, onDuplicateToFlex, onDuplicateToBilla, onDelete, usedInFragebogen }: {
   module: Module;
   onEdit: () => void;
-  onDuplicate: () => void;
+  onDuplicate: () => Promise<void> | void;
   onDuplicateToFlex: () => void;
   onDuplicateToBilla: () => void;
   onDelete: () => void;
@@ -2570,14 +2570,10 @@ export default function FragebogenPage() {
                     module={m}
                     onEdit={() => editModule(m)}
                     usedInFragebogen={{ count: usedIn.length, names: usedIn.map((fb) => fb.name) }}
-                    onDuplicate={() => {
-                      addModule({
-                        ...m,
-                        id: `mod-dup-${Date.now()}`,
-                        name: `Kopie von ${m.name}`,
-                        createdAt: new Date().toISOString(),
-                        questions: m.questions,
-                      });
+                    onDuplicate={async () => {
+                      // Copy on the server first, so the copy has its real ID before it can be opened.
+                      const duplicated = await duplicateModuleBackend("main", m.id, "main", ["standard"]);
+                      await addModule(duplicated, { persist: false });
                     }}
                     onDuplicateToFlex={() => duplicateModuleToFlex(m)}
                     onDuplicateToBilla={() => duplicateModuleToBilla(m)}

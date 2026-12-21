@@ -15,6 +15,13 @@ import type { GMRecord } from "@/types/gebietsmanager";
 import type { MarketRecord } from "@/types/markets";
 import type { RedMonthPeriod } from "@/types/red-month";
 import { useRedMonth } from "@/context/RedMonthContext";
+import {
+  findCampaignRedMonth,
+  getCampaignRedMonthRange,
+  getMissingNextRedYear,
+  groupCampaignRedMonthsByYear,
+  selectCampaignRedMonths,
+} from "@/lib/campaign-red-months";
 
 // ── Colors ────────────────────────────────────────────────────
 const R = "#DC2626";
@@ -355,23 +362,6 @@ function normalizeRegionLabel(region: string | undefined | null) {
   const value = String(region ?? "").trim();
   if (!value) return "Unbekannt";
   return value;
-}
-
-function getYearRangeYmd(year: number): { from: string; to: string } {
-  return {
-    from: `${year}-01-01`,
-    to: `${year}-12-31`,
-  };
-}
-
-function clampPeriodToYearRange(
-  period: { start: string; end: string },
-  yearRange: { from: string; to: string },
-): { start: string; end: string } {
-  return {
-    start: period.start < yearRange.from ? yearRange.from : period.start,
-    end: period.end > yearRange.to ? yearRange.to : period.end,
-  };
 }
 
 const CAMPAIGN_TYPES = [
@@ -854,7 +844,7 @@ function StepDetails({
   timeframeMode,
   setTimeframeMode,
   redMonthPeriods,
-  redMonthYearRange,
+  missingNextRedYear,
   selectedRedMonthId,
   onSelectRedMonth,
   redMonthLoading,
@@ -869,7 +859,7 @@ function StepDetails({
   timeframeMode: "dates" | "redmonth";
   setTimeframeMode: (v: "dates" | "redmonth") => void;
   redMonthPeriods: RedMonthPeriod[];
-  redMonthYearRange: { from: string; to: string };
+  missingNextRedYear: number | null;
   selectedRedMonthId: string;
   onSelectRedMonth: (period: RedMonthPeriod) => void;
   redMonthLoading: boolean;
@@ -1023,33 +1013,44 @@ function StepDetails({
                   style={{ maxHeight: "clamp(220px, 52vh, 560px)", overflowY: "auto", display: "flex", flexDirection: "column", gap: 6, paddingRight: 2, scrollbarWidth: "none", msOverflowStyle: "none" }}
                 >
                   <style>{`.redMonthList::-webkit-scrollbar{display:none}`}</style>
-                  {redMonthPeriods.map((period) => {
-                    const clamped = clampPeriodToYearRange(period, redMonthYearRange);
-                    const selected = selectedRedMonthId === period.id;
-                    return (
-                      <button
-                        key={period.id}
-                        type="button"
-                        onClick={() => onSelectRedMonth(period)}
-                        style={{
-                          border: `1px solid ${selected ? redMonthAccentColor : "rgba(0,0,0,0.08)"}`,
-                          background: selected ? redMonthAccentBg : "#fff",
-                          color: selected ? redMonthAccentColor : "rgba(0,0,0,0.68)",
-                          borderRadius: 8,
-                          padding: "8px 10px",
-                          cursor: "pointer",
-                          textAlign: "left",
-                          transition: "all 0.15s ease",
-                        }}
-                      >
-                        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "-0.01em" }}>{period.label}</div>
-                        <div style={{ fontSize: 10, fontWeight: 500, marginTop: 2 }}>
-                          {fmt(clamped.start)} → {fmt(clamped.end)}
-                        </div>
-                      </button>
-                    );
-                  })}
+                  {groupCampaignRedMonthsByYear(redMonthPeriods).map((group) => (
+                    <div key={group.year} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      <span style={{ fontSize: 10, fontWeight: 600, color: "rgba(0,0,0,0.3)", letterSpacing: "0.04em", padding: "4px 2px 0" }}>
+                        RED-Jahr {group.year}
+                      </span>
+                      {group.periods.map((period) => {
+                        const selected = selectedRedMonthId === period.id;
+                        return (
+                          <button
+                            key={period.id}
+                            type="button"
+                            onClick={() => onSelectRedMonth(period)}
+                            style={{
+                              border: `1px solid ${selected ? redMonthAccentColor : "rgba(0,0,0,0.08)"}`,
+                              background: selected ? redMonthAccentBg : "#fff",
+                              color: selected ? redMonthAccentColor : "rgba(0,0,0,0.68)",
+                              borderRadius: 8,
+                              padding: "8px 10px",
+                              cursor: "pointer",
+                              textAlign: "left",
+                              transition: "all 0.15s ease",
+                            }}
+                          >
+                            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: "-0.01em" }}>{period.label}</div>
+                            <div style={{ fontSize: 10, fontWeight: 500, marginTop: 2 }}>
+                              {fmt(period.start)} → {fmt(period.end)}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
                 </div>
+                {missingNextRedYear !== null && (
+                  <div style={{ fontSize: 10, color: "rgba(0,0,0,0.45)", fontWeight: 600, letterSpacing: "-0.005em" }}>
+                    Für {missingNextRedYear} sind noch keine RED-Monate aktiv. Leg das RED-Jahr im RED-Monat Kalender an und aktiviere es, oder wähl den Zeitraum unter „Datum“.
+                  </div>
+                )}
                 {selectedRedMonthId && (
                   <div style={{ fontSize: 10, color: "rgba(0,0,0,0.45)", fontWeight: 600, letterSpacing: "-0.005em" }}>
                     Zeitraum gesetzt auf ausgewählten Red-Monat.
@@ -2082,8 +2083,15 @@ export default function NeuKampagnePage() {
   const [selectedMigrationKeys, setSelectedMigrationKeys] = useState<string[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const { calendar: redMonthCalendar, loadCalendar, error: redMonthError } = useRedMonth();
-  const currentYear = new Date().getFullYear();
-  const redMonthYearRange = useMemo(() => getYearRangeYmd(currentYear), [currentYear]);
+  const redMonthRange = useMemo(() => getCampaignRedMonthRange(new Date()), []);
+  const campaignRedMonths = useMemo(
+    () => selectCampaignRedMonths(redMonthCalendar, redMonthRange),
+    [redMonthCalendar, redMonthRange],
+  );
+  const missingNextRedYear = useMemo(
+    () => getMissingNextRedYear(campaignRedMonths, redMonthRange.from),
+    [campaignRedMonths, redMonthRange.from],
+  );
 
   const activetype = CAMPAIGN_TYPES.find(t => t.id === typeId) ?? CAMPAIGN_TYPES[0];
   const AC = activetype.color;                           // accent color
@@ -2169,32 +2177,23 @@ export default function NeuKampagnePage() {
     if (timeframeMode !== "redmonth") return;
     setRedMonthLoadAttempted(true);
     setRedMonthLoading(true);
-    void loadCalendar({ from: redMonthYearRange.from, to: redMonthYearRange.to })
+    void loadCalendar({ from: redMonthRange.from, to: redMonthRange.to })
       .finally(() => setRedMonthLoading(false));
-  }, [loadCalendar, redMonthYearRange.from, redMonthYearRange.to, step, timeframeMode]);
+  }, [loadCalendar, redMonthRange.from, redMonthRange.to, step, timeframeMode]);
 
   const redMonthScopedError = redMonthLoadAttempted ? redMonthError : null;
 
   useEffect(() => {
-    if (redMonthCalendar.length === 0) return;
+    if (campaignRedMonths.length === 0) return;
     if (!startDate || !endDate) return;
-    const matched = redMonthCalendar.find((period) => {
-      const clamped = clampPeriodToYearRange(period, redMonthYearRange);
-      return clamped.start === startDate && clamped.end === endDate;
-    });
-    if (matched) {
-      setSelectedRedMonthId(matched.id);
-    } else {
-      setSelectedRedMonthId("");
-    }
-  }, [endDate, redMonthCalendar, redMonthYearRange, startDate]);
+    setSelectedRedMonthId(findCampaignRedMonth(campaignRedMonths, startDate, endDate)?.id ?? "");
+  }, [campaignRedMonths, endDate, startDate]);
 
   const handleSelectRedMonth = useCallback((period: RedMonthPeriod) => {
-    const clamped = clampPeriodToYearRange(period, redMonthYearRange);
     setSelectedRedMonthId(period.id);
-    setStartDate(clamped.start);
-    setEndDate(clamped.end);
-  }, [redMonthYearRange]);
+    setStartDate(period.start);
+    setEndDate(period.end);
+  }, []);
 
   const handleLoadImportedMarkets = useCallback((items: NeuMarketItem[]) => {
     setMarkets(items);
@@ -2909,8 +2908,8 @@ export default function NeuKampagnePage() {
                 startNow={startNow} setStartNow={setStartNow}
                 timeframeMode={timeframeMode}
                 setTimeframeMode={setTimeframeMode}
-                redMonthPeriods={redMonthCalendar}
-                redMonthYearRange={redMonthYearRange}
+                redMonthPeriods={campaignRedMonths}
+                missingNextRedYear={missingNextRedYear}
                 selectedRedMonthId={selectedRedMonthId}
                 onSelectRedMonth={handleSelectRedMonth}
                 redMonthLoading={redMonthLoading}

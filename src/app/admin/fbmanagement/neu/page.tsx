@@ -1400,6 +1400,9 @@ function NeuImportWizard({ typeId, onLoad }: { typeId: string; onLoad: (m: NeuMa
 }
 
 // ── Step 3: Markets ───────────────────────────────────────────
+/** Open Stammnr rows shown before the user expands the list. */
+const ISSUE_PREVIEW_LIMIT = 8;
+
 function StepMaerkte({
   typeId,
   markets,
@@ -1457,6 +1460,9 @@ function StepMaerkte({
   const blockingIdentityIssues = unresolvedIssues.filter((issue) => issue.status !== "ignored");
   const hasVisibleIssues = unresolvedIssues.length > 0;
   const hasUnresolvedIssues = blockingIdentityIssues.length > 0;
+  const [showAllIssues, setShowAllIssues] = useState(false);
+  const hiddenIssueCount = Math.max(0, unresolvedIssues.length - ISSUE_PREVIEW_LIMIT);
+  const visibleIssues = showAllIssues ? unresolvedIssues : unresolvedIssues.slice(0, ISSUE_PREVIEW_LIMIT);
   const hasImportedState = hasMarkets || (Boolean(strictIdentityMode) && hasVisibleIssues);
   const unresolvedGmIssues = useMemo(
     () => (gmIssues ?? []).filter((issue) => issue.kind === "missing" || issue.kind === "unmatched" || issue.kind === "ambiguous" || issue.kind === "conflict"),
@@ -1641,7 +1647,7 @@ function StepMaerkte({
               </div>
               {hasVisibleIssues && (
                 <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
-                  {unresolvedIssues.slice(0, 8).map((issue, index) => {
+                  {visibleIssues.map((issue, index) => {
                     const selectedMarketId = marketOverridesByRowId?.[issue.row.id] ?? "";
                     const selectedMarket = selectedMarketId ? marketCandidateById.get(selectedMarketId) : null;
                     const isIgnored = issue.status === "ignored" || Boolean(ignoredImportRowIds?.[issue.row.id]);
@@ -1745,10 +1751,27 @@ function StepMaerkte({
                       </div>
                     );
                   })}
-                  {unresolvedIssues.length > 8 && (
-                    <div style={{ fontSize: 10, color: "#7c2d12", fontWeight: 600 }}>
-                      +{unresolvedIssues.length - 8} weitere offene Stammnr-Werte
-                    </div>
+                  {hiddenIssueCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllIssues((current) => !current)}
+                      aria-expanded={showAllIssues}
+                      style={{
+                        alignSelf: "flex-start",
+                        padding: 0,
+                        border: "none",
+                        background: "none",
+                        fontSize: 10,
+                        color: "#7c2d12",
+                        fontWeight: 700,
+                        fontFamily: "inherit",
+                        textDecoration: "underline",
+                        textUnderlineOffset: 2,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {showAllIssues ? "Weniger anzeigen" : `+${hiddenIssueCount} weitere offene Stammnr-Werte anzeigen`}
+                    </button>
                   )}
                 </div>
               )}

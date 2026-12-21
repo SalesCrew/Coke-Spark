@@ -5560,6 +5560,26 @@ export async function hardDeleteMarket(marketId: string): Promise<void> {
   invalidateMarketsDirectoryCache();
 }
 
+const KUEHLER_UNIT_LOOKUP_CHUNK = 5000;
+
+/** Read-only: which market holds the cooler with each equipment number (Equip.-Nr.). */
+export async function lookupKuehlerUnitMarkets(internalIds: string[]): Promise<Array<{ internalId: string; marketId: string }>> {
+  const units: Array<{ internalId: string; marketId: string }> = [];
+  for (let start = 0; start < internalIds.length; start += KUEHLER_UNIT_LOOKUP_CHUNK) {
+    const chunk = internalIds.slice(start, start + KUEHLER_UNIT_LOOKUP_CHUNK);
+    const data = (await authedFetch("/admin/markets/kuehler-units/lookup", {
+      method: "POST",
+      body: JSON.stringify({ internalIds: chunk }),
+    })) as { units?: Array<{ internalId?: unknown; marketId?: unknown }> };
+    for (const unit of data.units ?? []) {
+      if (typeof unit.internalId === "string" && typeof unit.marketId === "string") {
+        units.push({ internalId: unit.internalId, marketId: unit.marketId });
+      }
+    }
+  }
+  return units;
+}
+
 export async function fetchMarketKuehlerUnits(marketId: string): Promise<KuehlerUnitRecord[]> {
   const data = (await authedFetch(`/admin/markets/${marketId}/kuehler-units`)) as {
     units?: BackendKuehlerUnit[];

@@ -9,7 +9,8 @@ import {
   X, ChevronDown, AlertTriangle, CheckCircle2, Search,
 } from "lucide-react";
 import { readWorkbook, buildPreviewGrid, getColHeader, getColSample, isValidColLetter, excelColToIndex } from "@/utils/marketImport";
-import { createCampaign, fetchCampaigns, fetchGmUsers, fetchMarkets, getCampaignOverlapConflicts, migrateCampaignMarkets, updateMarket } from "@/lib/api/backend";
+import { createCampaign, fetchCampaigns, fetchGmUsers, fetchMarkets, getCampaignOverlapConflicts, lookupKuehlerUnitMarkets, migrateCampaignMarkets, updateMarket } from "@/lib/api/backend";
+import { buildMarketIdByEquipNr, distinctKuehlerEquipNrs, normalizeKuehlerEquipNr, pickKuehlerRowMarket } from "@/lib/kuehler-equip-match";
 import type { Campaign, CampaignMarketAssignmentInput, CampaignMarketOverlapConflict, CampaignSection } from "@/types/campaign";
 import type { GMRecord } from "@/types/gebietsmanager";
 import type { MarketRecord } from "@/types/markets";
@@ -35,6 +36,8 @@ type NeuMarketItem = {
   name: string;
   region: string;
   gm: string;
+  /** Kühler import only: the cooler's equipment number, used when the Stammnr finds no market. */
+  equipNr?: string;
 };
 
 type NeuMarketCandidate = NeuMarketItem & {
@@ -180,6 +183,8 @@ function buildMarketMatchReport(
   options: {
     marketOverridesByRowId?: Record<string, string>;
     ignoredRowIds?: Record<string, boolean>;
+    /** Kühler only: Equip.-Nr. → market that holds the cooler. Used when the Stammnr gives no single market. */
+    marketIdByEquipNr?: Map<string, string>;
   } = {},
 ): { results: MarketMatchResult[]; matchedIds: string[]; unmatched: number; ambiguous: number; ignored: number } {
   if (isAuto) {
@@ -220,30 +225,17 @@ function buildMarketMatchReport(
       const manualResult = resolveManualRowMatch(row);
       if (manualResult) return manualResult;
 
+      const equipKey = normalizeKuehlerEquipNr(row.equipNr);
+      const equipMarketId = equipKey ? options.marketIdByEquipNr?.get(equipKey) ?? null : null;
       const canonical = normalizeStammnrForCampaignMatch(row.name);
-      if (!canonical) {
-        return { row, status: "unmatched", marketId: null, candidateIds: [], reason: "none" };
-      }
-      const candidates = byCanonicalStammnr.get(canonical) ?? [];
-      if (candidates.length === 1) {
-        return {
-          row,
-          status: "matched",
-          marketId: candidates[0]?.id ?? null,
-          candidateIds: [candidates[0]?.id ?? ""],
-          reason: "kuehler_stammnr",
-        };
-      }
-      if (candidates.length > 1) {
-        return {
-          row,
-          status: "ambiguous",
-          marketId: null,
-          candidateIds: candidates.map((market) => market.id),
-          reason: "kuehler_stammnr",
-        };
-      }
-      return { row, status: "unmatched", marketId: null, candidateIds: [], reason: "none" };
+      const candidates = canonical ? byCanonicalStammnr.get(canonical) ?? [] : [];
+      return {
+        row,
+        ...pickKuehlerRowMarket(
+          candidates.map((market) => market.id),
+          equipMarketId && byId.has(equipMarketId) ? equipMarketId : null,
+        ),
+      };
     });
 
     const matchedIds = Array.from(
@@ -355,6 +347,7 @@ function matcherReasonLabel(reason: string) {
   if (reason === "flex_number") return "Flexnummer";
   if (reason === "flex_number_partial") return "Flexnummer (Teiltreffer)";
   if (reason === "kuehler_stammnr") return "Stammnr";
+  if (reason === "kuehler_equip") return "Equip.-Nr.";
   return "Kein Match";
 }
 
@@ -1103,14 +1096,19 @@ function StepDetails({
 
 // ── Neu-Kampagne: embedded Excel import wizard ─────────────────
 
-function getNeuFields(matchMode: CampaignMatchMode) {
-  return [
+type NeuFieldKey = "name" | "gm" | "equip";
+type NeuField = { key: NeuFieldKey; label: string; required: boolean };
+
+function getNeuFields(matchMode: CampaignMatchMode): NeuField[] {
+  const fields: NeuField[] = [
     { key: "name", label: matchMode === "kuehler_stammnr" ? "Stammnr" : "Flexnummer", required: true },
     { key: "gm", label: "Mitarbeiter", required: false },
-  ] as const;
+  ];
+  if (matchMode === "kuehler_stammnr") fields.push({ key: "equip", label: "Equip.-Nr.", required: false });
+  return fields;
 }
 
-type NeuColMapping = Partial<Record<"name" | "gm", string>>;
+type NeuColMapping = Partial<Record<NeuFieldKey, string>>;
 type NeuStep = "upload" | "review" | "summary";
 
 function NeuImportWizard({ typeId, onLoad }: { typeId: string; onLoad: (m: NeuMarketItem[]) => void }) {
@@ -1189,9 +1187,11 @@ function NeuImportWizard({ typeId, onLoad }: { typeId: string; onLoad: (m: NeuMa
         };
         const name = get("name");
         const gm = get("gm");
+        const equipNr = get("equip");
         const safeGm = isTemporaryGmName(gm) ? "" : gm;
-        if (!name) { skipped++; return; }
-        result.push({ id: `xi-${idx}-${Date.now()}`, name: name || "—", region: "", gm: safeGm || "" });
+        // Kühler rows without Stammnr stay in the list when they carry an Equip.-Nr.
+        if (!name && !equipNr) { skipped++; return; }
+        result.push({ id: `xi-${idx}-${Date.now()}`, name, region: "", gm: safeGm || "", ...(equipNr ? { equipNr } : {}) });
         created++;
       });
       setSummaryCount({ created, skipped });
@@ -1439,6 +1439,8 @@ function StepMaerkte({
     ambiguous: number;
     ignored: number;
     unresolved: number;
+    equipMatched?: number;
+    equipLookup?: "idle" | "loading" | "done" | "error";
   };
   matchIssues?: MarketMatchResult[];
   strictIdentityMode?: boolean;
@@ -1571,6 +1573,17 @@ function StepMaerkte({
           {!isAuto && matchSummary && (
             <p style={{ fontSize: 11, color: hasUnresolvedIssues ? "#b45309" : "rgba(0,0,0,0.35)", margin: "6px 0 0", fontWeight: 600 }}>
               Match: {matchSummary.matched} · Unklar: {matchSummary.ambiguous} · Nicht gefunden: {matchSummary.unmatched}
+              {matchSummary.equipMatched ? ` · davon über Equip.-Nr.: ${matchSummary.equipMatched}` : ""}
+            </p>
+          )}
+          {!isAuto && matchSummary?.equipLookup === "loading" && (
+            <p style={{ fontSize: 11, color: "rgba(0,0,0,0.45)", margin: "4px 0 0", fontWeight: 600 }}>
+              Kühler werden über die Equip.-Nr. gesucht …
+            </p>
+          )}
+          {!isAuto && matchSummary?.equipLookup === "error" && (
+            <p role="alert" style={{ fontSize: 11, color: "#b45309", margin: "4px 0 0", fontWeight: 600 }}>
+              Suche über die Equip.-Nr. nicht möglich. Märkte werden nur über die Stammnr gesucht.
             </p>
           )}
         </div>
@@ -1656,8 +1669,11 @@ function StepMaerkte({
                               {isIgnored ? "Ignoriert" : issue.status === "ambiguous" ? "Markt unklar" : "Markt fehlt"}
                             </span>
                           </div>
-                          <div style={{ fontSize: 9, color: "rgba(124,45,18,0.78)", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                            Mitarbeiter: {issue.row.gm || "—"}
+                          <div
+                            title={`Mitarbeiter: ${issue.row.gm || "—"}${issue.row.equipNr ? ` · Equip.-Nr.: ${issue.row.equipNr}` : ""}`}
+                            style={{ fontSize: 9, color: "rgba(124,45,18,0.78)", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                          >
+                            Mitarbeiter: {issue.row.gm || "—"}{issue.row.equipNr ? ` · Equip.-Nr.: ${issue.row.equipNr}` : ""}
                           </div>
                           {selectedMarket && (
                             <div style={{ marginTop: 3, fontSize: 9, color: "rgba(0,0,0,0.46)", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -2317,12 +2333,47 @@ export default function NeuKampagnePage() {
     }
   }, [fullMarketRecordById]);
 
+  const equipLookupKey = useMemo(
+    () => (matchMode === "kuehler_stammnr" ? distinctKuehlerEquipNrs(markets.map((row) => row.equipNr)).join("|") : ""),
+    [markets, matchMode],
+  );
+  const [marketIdByEquipNr, setMarketIdByEquipNr] = useState<Map<string, string>>(() => new Map());
+  const [equipLookup, setEquipLookup] = useState<"idle" | "loading" | "done" | "error">("idle");
+  useEffect(() => {
+    if (!equipLookupKey) {
+      setMarketIdByEquipNr(new Map());
+      setEquipLookup("idle");
+      return;
+    }
+    let cancelled = false;
+    setEquipLookup("loading");
+    lookupKuehlerUnitMarkets(equipLookupKey.split("|"))
+      .then((units) => {
+        if (cancelled) return;
+        setMarketIdByEquipNr(buildMarketIdByEquipNr(units));
+        setEquipLookup("done");
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setMarketIdByEquipNr(new Map());
+        setEquipLookup("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [equipLookupKey]);
+
   const matcherReport = useMemo(
     () => buildMarketMatchReport(markets, matchableMarkets, isAuto, matchMode, {
       marketOverridesByRowId,
       ignoredRowIds: ignoredImportRowIds,
+      marketIdByEquipNr,
     }),
-    [ignoredImportRowIds, isAuto, marketOverridesByRowId, markets, matchMode, matchableMarkets],
+    [ignoredImportRowIds, isAuto, marketIdByEquipNr, marketOverridesByRowId, markets, matchMode, matchableMarkets],
+  );
+  const equipMatchedCount = useMemo(
+    () => matcherReport.results.filter((result) => result.status === "matched" && result.reason === "kuehler_equip").length,
+    [matcherReport.results],
   );
   const matchedMarketRows = useMemo<NeuMarketCandidate[]>(() => {
     if (isAuto) return assignableMarkets;
@@ -2380,8 +2431,10 @@ export default function NeuKampagnePage() {
       ambiguous: matcherReport.ambiguous,
       ignored: matcherReport.ignored,
       unresolved: matcherIssueRows.length,
+      equipMatched: equipMatchedCount,
+      equipLookup,
     }),
-    [matchedDisplayCount, matcherIssueRows.length, matcherReport.ambiguous, matcherReport.ignored, matcherReport.unmatched],
+    [equipLookup, equipMatchedCount, matchedDisplayCount, matcherIssueRows.length, matcherReport.ambiguous, matcherReport.ignored, matcherReport.unmatched],
   );
   const identityBlockingCount = useMemo(() => {
     if (isAuto) return 0;
@@ -2653,7 +2706,7 @@ export default function NeuKampagnePage() {
 
   const gmBlockingIssues = assignmentBuild.issues.length;
   const hasAssignmentsToCreate = assignmentBuild.assignments.length > 0;
-  const hasBlockingKuehlerIssues = matchMode === "kuehler_stammnr" && (identityBlockingCount > 0 || gmBlockingIssues > 0);
+  const hasBlockingKuehlerIssues = matchMode === "kuehler_stammnr" && (identityBlockingCount > 0 || gmBlockingIssues > 0 || equipLookup === "loading");
   const canCreate = !!name && !isSubmitting && (isAuto ? matcherReport.matchedIds.length > 0 : (hasAssignmentsToCreate && !hasBlockingKuehlerIssues));
   const canProceed = (() => {
     if (step === 1) return !!typeId;
@@ -3038,7 +3091,7 @@ export default function NeuKampagnePage() {
             <div style={{ marginTop: 4, padding: "10px 12px", borderRadius: 8, border: "1px solid rgba(0,0,0,0.08)", background: "rgba(0,0,0,0.02)", fontSize: 11, color: "rgba(0,0,0,0.62)" }}>
               <div style={{ fontWeight: 700, marginBottom: 4 }}>Matcher Ergebnis</div>
               <div>
-                Zugeordnet: {matchedDisplayCount} · Unklar: {matcherReport.ambiguous} · Nicht gefunden: {matcherReport.unmatched} · GM-Probleme: {gmBlockingIssues}
+                Zugeordnet: {matchedDisplayCount}{equipMatchedCount > 0 ? ` (davon über Equip.-Nr.: ${equipMatchedCount})` : ""} · Unklar: {matcherReport.ambiguous} · Nicht gefunden: {matcherReport.unmatched} · GM-Probleme: {gmBlockingIssues}
               </div>
               {matchMode === "kuehler_stammnr" && (
                 <div style={{ marginTop: 6 }}>

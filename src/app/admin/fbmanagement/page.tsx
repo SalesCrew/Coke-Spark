@@ -7,6 +7,8 @@ import { ArrowRightLeft, Check, ChevronLeft, ChevronRight, Camera, FileText, Sea
 import Aurora from "@/components/ui/Aurora";
 import { CampaignExtensionDialog } from "@/components/admin/campaigns/CampaignExtensionDialog";
 import { CampaignVisitAssignmentsDialog } from "@/components/admin/campaigns/CampaignVisitAssignmentsDialog";
+import { MhdListInput } from "@/components/shared/MhdListInput";
+import { formatMhdValue, getMhdListProgress, isMhdList, mhdValuesFromCells, parseMhdListValues } from "@/lib/mhd-list";
 import type { Campaign, CampaignMarketAssignment, CampaignMarketOverlapConflict, CampaignSection } from "@/types/campaign";
 import type { ConditionalRule, Fragebogen, Module, Question } from "@/types/fragebogen";
 import type { GMRecord } from "@/types/gebietsmanager";
@@ -1614,6 +1616,17 @@ function MhdMiniQuestionCard({ question, answer, onAnswer, direction, animKey }:
           })}
         </div>
       )}
+
+      {isMhdList(question.config) && (
+        <div style={{ zoom: 0.62, maxHeight: 420, overflowY: "auto" }}>
+          <MhdListInput
+            rows={question.config?.rows ?? []}
+            columns={question.config?.columns ?? []}
+            values={parseMhdListValues(answer)}
+            onChange={(values) => onAnswer(JSON.stringify(values))}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -1714,7 +1727,7 @@ function MhdFragebogenVorschau({ questions = MHD_PREVIEW_QUESTIONS, showHeatmap 
         }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 5 }}>
             <div style={{ fontSize: 6, fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: "rgba(124,58,237,0.4)" }}>
-              {currentQ.type === "yesno" ? "Ja / Nein" : "Auswahl"}
+              {currentQ.type === "yesno" ? "Ja / Nein" : isMhdList(currentQ.config) ? "MHD-Liste" : "Auswahl"}
             </div>
             <span style={{ fontSize: 6, color: "rgba(0,0,0,0.25)" }}>
               {currentQIndex + 1}/{questions.length}
@@ -4998,7 +5011,7 @@ function AnswerMatrix({ answer, config, color }: { answer: string[] | Record<str
                         sel && <span style={{ fontSize: 9, fontWeight: 700, color, lineHeight: 1 }}>✓</span>
                       ) : (
                         <span style={{ fontSize: 9, fontWeight: 600, color: cellValue ? "#1f2937" : "rgba(0,0,0,0.24)", lineHeight: 1.15 }}>
-                          {cellValue ? (subtype === "datum" ? formatDate(cellValue) : cellValue) : "—"}
+                          {cellValue ? (subtype === "datum" ? formatDate(cellValue) : isMhdList(config) ? formatMhdValue(cellValue) : cellValue) : "—"}
                         </span>
                       )}
                     </div>
@@ -5191,6 +5204,8 @@ function MarketVisitDetail({
                   .sort((a, b) => a.orderIndex - b.orderIndex)
                   .map((cell) => [`${cell.rowKey}: ${cell.columnKey}`, cell.cellValueDate ?? ""]),
               );
+            } else if (isMhdList(question.config)) {
+              rawAnswer = mhdValuesFromCells(question.answer.matrixCells ?? []);
             } else {
               rawAnswer = Object.fromEntries(
                 (question.answer.matrixCells ?? [])
@@ -5436,6 +5451,11 @@ function MarketVisitDetail({
 
   const saveQuestionEdit = useCallback(async (question: SessionQuestionView) => {
     if (!visitSummary?.sessionId || savingQuestionId) return;
+    // The server rejects the whole list for one unreadable date, so it must not leave the form.
+    if (isMhdList(question.config) && getMhdListProgress(question.config?.rows ?? [], question.config?.columns ?? [], parseMhdListValues(draftAnswer)).hasInvalidDate) {
+      setSaveErrorByQuestionId((current) => ({ ...current, [question.id]: "Bitte zuerst das rot markierte Datum korrigieren." }));
+      return;
+    }
     setSavingQuestionId(question.id);
     setSaveErrorByQuestionId((current) => {
       if (!current[question.id]) return current;
@@ -5468,7 +5488,7 @@ function MarketVisitDetail({
     } finally {
       setSavingQuestionId(null);
     }
-  }, [buildPatchAnswerPayload, draftComment, onVisitUpdated, savingQuestionId, visitSummary?.sessionId]);
+  }, [buildPatchAnswerPayload, draftAnswer, draftComment, onVisitUpdated, savingQuestionId, visitSummary?.sessionId]);
 
   const handleDeletePhoto = useCallback(async (photo: AnswerPhotoEntry) => {
     if (!visitSummary?.sessionId || !photo.id || deletingPhotoId) return;
@@ -5759,6 +5779,9 @@ function MarketVisitDetail({
               </table>
             </div>
           );
+        }
+        if (isMhdList(q.config)) {
+          return <MhdListInput rows={rows} columns={columns} values={parseMhdListValues(draftAnswer)} onChange={setDraftAnswer} />;
         }
         const matrixMap = draftAnswer && typeof draftAnswer === "object" && !Array.isArray(draftAnswer)
           ? { ...(draftAnswer as Record<string, string>) }

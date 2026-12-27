@@ -6,6 +6,7 @@ import {
   appendTableSheet,
   buildAndDownloadWorkbook,
   countBy,
+  excelDateSerial,
   fileSafeName,
   formatExportDateTime,
   yesNo,
@@ -26,6 +27,7 @@ import {
   type FuellstandTypeKey,
 } from "@/lib/fuellstand-dashboard/mock-data";
 import { formatAvailabilityLabel } from "@/lib/availabilityLabels";
+import { getMhdListProgress, isMhdList, MHD_NOT_AVAILABLE, mhdCellKey, mhdValuesFromCells } from "@/lib/mhd-list";
 import { auditAvailability, availabilityCategory, type AvailabilityObservation } from "@/lib/availability.shared";
 import { appendAvailabilityExportSheets } from "./availabilityExport";
 import {
@@ -178,7 +180,23 @@ function visitAnswerOptionsSummary(question: VisitDetailQuestion): string {
   return [...top, ...sub].join(", ");
 }
 
+function mhdListRowsAndColumns(question: VisitDetailQuestion) {
+  const { rows, columns } = question.config as { rows?: string[]; columns?: string[] };
+  return { rows: rows ?? [], columns: columns ?? [] };
+}
+
+/** The dates have their own sheet, so the answer column only says how far the list was filled in. */
+function mhdListSummary(question: VisitDetailQuestion): string {
+  const { rows, columns } = mhdListRowsAndColumns(question);
+  const values = mhdValuesFromCells(question.answer?.matrixCells ?? []);
+  if (Object.keys(values).length === 0) return "";
+  const { total, done } = getMhdListProgress(rows, columns, values);
+  const missing = rows.filter((row) => columns.every((column) => values[mhdCellKey(row, column)] === MHD_NOT_AVAILABLE)).length;
+  return `${done} von ${total} Produkten erledigt, davon ${missing} ${MHD_NOT_AVAILABLE} (siehe Blatt „MHD“)`;
+}
+
 function visitAnswerMatrixSummary(question: VisitDetailQuestion): string {
+  if (isMhdList(question.config)) return mhdListSummary(question);
   const cells = question.answer?.matrixCells ?? [];
   if (cells.length === 0) return "";
   return cells
@@ -376,6 +394,17 @@ export type FbManagementExportVisitRow = {
     comment: string;
   }>;
   availabilityObservations?: AvailabilityObservation[];
+  mhdEntries?: MhdExportEntry[];
+};
+
+type MhdExportEntry = {
+  customerNumber: string;
+  market: string;
+  product: string;
+  position: string;
+  value: string;
+  checkedOn: string;
+  gm: string;
 };
 
 const SARA_BASE_COLUMN_COUNT = 22;
@@ -604,6 +633,8 @@ export function prepareFbManagementExportVisitRow(input: {
   row[18] = 0;
   row[20] = false;
 
+  const checkedOn = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Vienna" }).format(new Date(visitStart));
+  const mhdEntries: MhdExportEntry[] = [];
   const availabilityObservations: AvailabilityObservation[] = [];
   for (const section of visit.sections) {
     for (const question of section.questions) {
@@ -630,6 +661,14 @@ export function prepareFbManagementExportVisitRow(input: {
         value: kind === "number" ? saraNumberFromString(rawValue) : rawValue,
         comment: question.comment ?? "",
       });
+      if (isMhdList(question.config) && question.answer?.matrixCells.length) {
+        const { rows, columns } = mhdListRowsAndColumns(question);
+        const values = mhdValuesFromCells(question.answer.matrixCells);
+        for (const product of rows) for (const position of columns) mhdEntries.push({
+          customerNumber: saraCustomerNumber(input.market), market: saraTargetObject(input.market), product, position,
+          value: values[mhdCellKey(product, position)] ?? "", checkedOn, gm: visit.gmName ?? "",
+        });
+      }
     }
   }
 
@@ -643,6 +682,7 @@ export function prepareFbManagementExportVisitRow(input: {
     cells: row,
     dynamicAnswers,
     availabilityObservations,
+    mhdEntries,
   };
 }
 
@@ -844,7 +884,34 @@ export function buildFbManagementCampaignSheets(input: {
   }];
 }
 
-function appendFbManagementCampaignSheets(input: {
+/** The columns of the paper form, with one row per product and position. */
+function appendMhdSheet(
+  XLSX: typeof import("xlsx-js-style"),
+  wb: ReturnType<(typeof import("xlsx-js-style"))["utils"]["book_new"]>,
+  entries: MhdExportEntry[],
+) {
+  const dateFormat = "dd.mm.yyyy";
+  appendTableSheet<MhdExportEntry>(XLSX, wb, {
+    name: "MHD",
+    title: "MHD-Kontrolle",
+    description: `${entries.length} Zeilen. Leeres Datum = im Besuch nicht ausgefüllt.`,
+    rows: entries,
+    columns: [
+      { header: "Stammnummer", width: 16, value: (entry) => entry.customerNumber },
+      { header: "Markt", width: 48, value: (entry) => entry.market },
+      { header: "Produkt", width: 30, value: (entry) => entry.product },
+      { header: "vorne/hinten", width: 14, value: (entry) => entry.position },
+      {
+        header: "Mindestens haltbar bis", width: 24, numberFormat: dateFormat, align: "center",
+        value: (entry) => (!entry.value || entry.value === MHD_NOT_AVAILABLE ? entry.value : excelDateSerial(entry.value)),
+      },
+      { header: "Geprüft am", width: 14, numberFormat: dateFormat, align: "center", value: (entry) => excelDateSerial(entry.checkedOn) },
+      { header: "GM", width: 24, value: (entry) => entry.gm },
+    ],
+  });
+}
+
+export function appendFbManagementCampaignSheets(input: {
   XLSX: typeof import("xlsx-js-style");
   wb: ReturnType<(typeof import("xlsx-js-style"))["utils"]["book_new"]>;
   campaigns: Campaign[];
@@ -856,6 +923,8 @@ function appendFbManagementCampaignSheets(input: {
   for (const sheet of sheets) {
     appendSaraEinsaetzeSheet(input.XLSX, input.wb, sheet.rows, sheet.columns, sheet.sheetName);
   }
+  const mhdEntries = input.preparedRows.flatMap((row) => row.mhdEntries ?? []);
+  if (mhdEntries.length > 0) appendMhdSheet(input.XLSX, input.wb, mhdEntries);
   const audit = auditAvailability(input.preparedRows.flatMap(row => row.availabilityObservations ?? []));
   if (audit.length) appendAvailabilityExportSheets(input.XLSX, input.wb, audit, {
     source: "FB Management", scope: input.campaigns.map(c => c.name).join(", "),

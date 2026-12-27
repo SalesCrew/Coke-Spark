@@ -20,6 +20,8 @@ import { QuestionTypeContextMenu } from "@/components/admin/QuestionTypeContextM
 import { applyQuestionTypeSwitch } from "@/utils/questionTypeSwitch";
 import { ExistingQuestionPreviewModal } from "@/components/admin/ExistingQuestionPreviewModal";
 import { HandelskettenSelector } from "@/components/admin/HandelskettenSelector";
+import { MhdListUpload } from "@/components/admin/MhdListUpload";
+import { MHD_DEFAULT_COLUMNS, MHD_LIST_SUBTYPE } from "@/lib/mhd-list";
 import { cloneQuestionForModuleInsert, hasQuestionInModule } from "@/utils/existingQuestionPicker";
 
 // Purple accent colours — zero red/yellow anywhere in this file
@@ -399,12 +401,18 @@ const MATRIX_SUBTYPES = [
   { value: "toggle", label: "Auswahl" },
   { value: "datum", label: "Datum" },
   { value: "freitext", label: "Freitext" },
+  { value: MHD_LIST_SUBTYPE, label: "MHD-Liste" },
 ] as const;
 
 function MatrixConfig({ config, onChange }: { config: Record<string, unknown>; onChange: (c: Record<string, unknown>) => void }) {
   const rows = (config.rows as string[]) || [""];
   const columns = (config.columns as string[]) || ["", ""];
   const subtype = (config.matrixSubtype as string) || "toggle";
+  const isMhdList = subtype === MHD_LIST_SUBTYPE;
+  const changeSubtype = (matrixSubtype: string) => {
+    const needsColumns = matrixSubtype === MHD_LIST_SUBTYPE && columns.every((column) => !column.trim());
+    onChange({ ...config, matrixSubtype, ...(needsColumns ? { columns: MHD_DEFAULT_COLUMNS } : {}) });
+  };
   return (
     <div style={{ marginTop: 10 }}>
       <div style={{ marginBottom: 12 }}>
@@ -413,7 +421,7 @@ function MatrixConfig({ config, onChange }: { config: Record<string, unknown>; o
           {MATRIX_SUBTYPES.map((opt) => (
             <button
               key={opt.value}
-              onClick={() => onChange({ ...config, matrixSubtype: opt.value })}
+              onClick={() => changeSubtype(opt.value)}
               style={{
                 fontSize: 10, fontWeight: 600, padding: "3px 12px", borderRadius: 5, border: "none", cursor: "pointer",
                 background: subtype === opt.value ? "white" : "transparent",
@@ -427,8 +435,11 @@ function MatrixConfig({ config, onChange }: { config: Record<string, unknown>; o
           ))}
         </div>
       </div>
+      {isMhdList && (
+        <MhdListUpload currentProducts={rows} onApply={({ products, columns: positions }) => onChange({ ...config, rows: products, columns: positions })} />
+      )}
       <div style={{ display: "flex", gap: 20 }}>
-        <ListEditor label="Zeilen" items={rows} onChange={(r) => onChange({ ...config, rows: r })} />
+        <ListEditor label={isMhdList ? "Produkte" : "Zeilen"} items={rows} onChange={(r) => onChange({ ...config, rows: r })} />
         <ListEditor label="Spalten" items={columns} onChange={(c) => onChange({ ...config, columns: c })} />
       </div>
     </div>

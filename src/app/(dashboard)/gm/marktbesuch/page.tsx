@@ -31,6 +31,8 @@ import {
 import { compareGmPhotoTags, getPhotoTagPoolStorageKey } from "@/utils/photoTags";
 import { formatAvailabilityLabel } from "@/lib/availabilityLabels";
 import { computeHiddenQuestionIds as computeRuleHiddenQuestionIds } from "@/lib/conditional-visibility";
+import { getMhdListProgress, getValidMhdValues, isMhdList, mhdValuesFromCells, parseMhdListValues } from "@/lib/mhd-list";
+import { MhdListInput } from "@/components/shared/MhdListInput";
 import {
   ChevronLeft,
   ChevronDown,
@@ -378,8 +380,22 @@ function getConfiguredOptionValues(q: SampleQuestion): string[] {
     : [];
 }
 
+function getMhdQuestionProgress(q: SampleQuestion, rawAnswer: string | string[] | undefined) {
+  return getMhdListProgress(q.config?.rows ?? [], q.config?.columns ?? [], parseMhdListValues(rawAnswer));
+}
+
+/** True when the progress display may count a question as done. An MHD list needs every product for that. */
+function isQuestionAnswered(q: SampleQuestion, rawAnswer: string | string[] | undefined): boolean {
+  if (rawAnswer === undefined) return false;
+  if (!isMhdList(q.config)) return true;
+  const { done, total } = getMhdQuestionProgress(q, rawAnswer);
+  return done === total;
+}
+
 /** True when a question is complete from the GM's perspective */
 function isQuestionComplete(q: SampleQuestion, rawAnswer: string | string[] | undefined): boolean {
+  // An unreadable date would not be saved, so it also blocks an optional list.
+  if (isMhdList(q.config) && getMhdQuestionProgress(q, rawAnswer).hasInvalidDate) return false;
   if (!q.required) return true;
   if (q.type === "photo") {
     if (!q.config?.tagsEnabled || !q.config?.tagIds?.length) {
@@ -396,6 +412,7 @@ function isQuestionComplete(q: SampleQuestion, rawAnswer: string | string[] | un
     return Boolean(parsed?.sel);
   }
   if (q.type === "matrix") {
+    if (isMhdList(q.config)) return isQuestionAnswered(q, rawAnswer);
     return parseMatrixAnswer(q, rawAnswer) !== null;
   }
   if (q.type === "multiple") {
@@ -436,6 +453,10 @@ function normalizeAnswerForPersistence(
   if (question.type === "yesnomulti") {
     const parsed = parseYesNoMultiAnswer(rawAnswer);
     return parsed ? JSON.stringify(parsed) : undefined;
+  }
+  if (isMhdList(question.config)) {
+    const values = getValidMhdValues(question.config?.rows ?? [], question.config?.columns ?? [], parseMhdListValues(rawAnswer));
+    return values ? JSON.stringify(values) : undefined;
   }
   if (question.type === "matrix") {
     const parsed = parseMatrixAnswer(question, rawAnswer);
@@ -3264,6 +3285,16 @@ function QuestionCard({
 
       {/* ── MATRIX ── */}
       {question.type === "matrix" && cfg.rows && cfg.columns && (() => {
+        if (isMhdList(cfg)) {
+          return (
+            <MhdListInput
+              rows={cfg.rows}
+              columns={cfg.columns}
+              values={parseMhdListValues(answer)}
+              onChange={(values) => onAnswer(JSON.stringify(values))}
+            />
+          );
+        }
         if (cfg.matrixSubtype === "datum") {
           let dateVals: Record<string, string> = {};
           if (typeof answer === "string" && answer.startsWith("{")) {
@@ -3390,7 +3421,7 @@ function JumpNavigator({
 
   const fragebogenAnswered = questions.filter((q) => answers[q.id] !== undefined).length;
   const kuehlerAnsweredCount = kuehlerQuestions.filter((q) => kuehlerAnswers[q.id] !== undefined).length;
-  const mhdAnsweredCount = mhdQuestions.filter((q) => mhdAnswers[q.id] !== undefined).length;
+  const mhdAnsweredCount = mhdQuestions.filter((q) => isQuestionAnswered(q, mhdAnswers[q.id])).length;
 
   const sectionTabs: { key: NavSection; label: string; color: string; answered: number; total: number }[] = [
     { key: "fragebogen", label: "Fragebogen", color: "#DC2626", answered: fragebogenAnswered, total: questions.length },
@@ -3420,7 +3451,7 @@ function JumpNavigator({
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         {groups.map((group) => {
           const isExpanded = expandedModules[group.moduleId] !== false;
-          const groupAnswered = group.questions.filter(({ q }) => answerMap[q.id] !== undefined).length;
+          const groupAnswered = group.questions.filter(({ q }) => isQuestionAnswered(q, answerMap[q.id])).length;
           const groupTotal = group.questions.length;
           const allGroupDone = groupAnswered === groupTotal;
           const hasCurrentQ = highlightCurrentIdx !== undefined && group.questions.some(({ idx }) => idx === highlightCurrentIdx);
@@ -3451,7 +3482,7 @@ function JumpNavigator({
               {isExpanded && (
                 <div style={{ paddingLeft: 16, display: "flex", flexDirection: "column", gap: 2, marginTop: 2, marginBottom: 2 }}>
                   {group.questions.map(({ q, idx }) => {
-                    const isDone = answerMap[q.id] !== undefined;
+                    const isDone = isQuestionAnswered(q, answerMap[q.id]);
                     const isCurrent = highlightCurrentIdx === idx;
                     return (
                       <button key={`${q.id}-${idx}`} onClick={() => onTap(idx)} style={{ width: "100%", padding: "6px 10px", borderRadius: 7, border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 8, textAlign: "left", transition: "all 0.15s ease", background: isCurrent ? `${color}0a` : "transparent", boxShadow: isCurrent ? `inset 0 0 0 1px ${color}20` : "none" }}>
@@ -3887,6 +3918,9 @@ function MarktbesuchInner() {
                 .map((cell) => [`${cell.rowKey}: ${cell.columnKey}`, cell.cellValueDate ?? ""]),
             );
             uiValue = JSON.stringify(mapped);
+          } else if (isMhdList(question.config)) {
+            const values = mhdValuesFromCells(answer.matrixCells ?? []);
+            uiValue = Object.keys(values).length > 0 ? JSON.stringify(values) : undefined;
           } else {
             const mapped = Object.fromEntries(
               (answer.matrixCells ?? [])
@@ -5225,7 +5259,7 @@ function MarktbesuchInner() {
   const computeMissingRequired = useCallback(() => {
     const missingFb = SAMPLE_QUESTIONS.filter((q) => q.required && !hiddenQuestionIds.has(q.id) && !isQuestionComplete(q, answers[q.id]));
     const missingK = KUEHLER_QUESTIONS.filter((q) => q.required && !hiddenQuestionIds.has(q.id) && !isQuestionComplete(q, kuehlerAnswers[q.id]));
-    const missingM = MHD_QUESTIONS.filter((q) => q.required && !hiddenQuestionIds.has(q.id) && !isQuestionComplete(q, mhdAnswers[q.id]));
+    const missingM = MHD_QUESTIONS.filter((q) => !hiddenQuestionIds.has(q.id) && !isQuestionComplete(q, mhdAnswers[q.id]));
     return {
       missingFb,
       missingK,
@@ -5256,7 +5290,7 @@ function MarktbesuchInner() {
   }
 
   const kuehlerAnsweredCount = visibleKUEHLER_QUESTIONS.filter((q) => kuehlerAnswers[q.id] !== undefined).length;
-  const mhdAnsweredCount = visibleMHD_QUESTIONS.filter((q) => mhdAnswers[q.id] !== undefined).length;
+  const mhdAnsweredCount = visibleMHD_QUESTIONS.filter((q) => isQuestionAnswered(q, mhdAnswers[q.id])).length;
   const answeredCount = visibleSAMPLE_QUESTIONS.filter((q) => answers[q.id] !== undefined).length;
   const totalSectionQuestionCount = visibleSAMPLE_QUESTIONS.length + visibleKUEHLER_QUESTIONS.length + visibleMHD_QUESTIONS.length;
   const allDone = answeredCount === visibleSAMPLE_QUESTIONS.length && kuehlerAnsweredCount === visibleKUEHLER_QUESTIONS.length && mhdAnsweredCount === visibleMHD_QUESTIONS.length;
@@ -6358,7 +6392,7 @@ function MarktbesuchInner() {
                 const mhdAns = mhdAnswers[mhdQ?.id];
                 const isLast = mhdQIndex === visibleMHD_QUESTIONS.length - 1;
                 const mhdReady = mhdQ
-                  ? (!mhdQ.required || isQuestionComplete(mhdQ, mhdAns)) && isTaggedPhotoReady(mhdQ, mhdAns)
+                  ? isQuestionComplete(mhdQ, mhdAns) && isTaggedPhotoReady(mhdQ, mhdAns)
                   : false;
                 return (
                   <div>
@@ -6371,7 +6405,7 @@ function MarktbesuchInner() {
                     {/* Dot progress */}
                     <div style={{ display: "flex", alignItems: "center", gap: 0, marginBottom: 14, width: "100%" }}>
                       {visibleMHD_QUESTIONS.map((q, i) => {
-                        const done = mhdAnswers[q.id] !== undefined;
+                        const done = isQuestionAnswered(q, mhdAnswers[q.id]);
                         const active = i === mhdQIndex;
                         const isFirst = i === 0;
                         const isLastDot = i === visibleMHD_QUESTIONS.length - 1;

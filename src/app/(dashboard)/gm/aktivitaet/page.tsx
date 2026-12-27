@@ -29,6 +29,7 @@ import Aurora from "@/components/ui/Aurora";
 import { GmHomeMenu } from "@/components/gm/GmHomeMenu";
 import { GM_MENU_ITEMS } from "@/components/dashboard/gmMenuItems";
 import { compareGmPhotoTags } from "@/utils/photoTags";
+import { formatMhdValue } from "@/lib/mhd-list";
 import {
   fetchGmAnswerChangeRequests,
   fetchGmCompletedVisitSessions,
@@ -540,7 +541,7 @@ function MatrixAnswer({ question }: { question: VisitQuestion }) {
           <strong>{row}</strong>
           {columns.map((column) => {
             const cell = cells.find((entry) => entry.rowKey === row && entry.columnKey === column);
-            const value = cell?.cellValueText ?? cell?.cellValueDate ?? (cell?.cellSelected ? "Ja" : "");
+            const value = cell?.cellValueText ?? (cell?.cellValueDate ? formatMhdValue(cell.cellValueDate) : cell?.cellSelected ? "Ja" : "");
             return <span key={`${row}-${column}`}>{value || "–"}</span>;
           })}
         </div>

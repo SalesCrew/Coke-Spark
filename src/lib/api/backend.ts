@@ -405,6 +405,7 @@ function removeStorageKeysWithPrefix(storage: Storage | null, prefix: string): v
 }
 
 function purgeAuthScopedClientState(options?: { emit?: boolean }): void {
+  daySessionStartsInFlight.clear();
   if (typeof window !== "undefined") {
     try {
       removeStorageKeysWithPrefix(window.sessionStorage, GM_KPI_SUMMARY_CACHE_PREFIX);
@@ -7030,11 +7031,22 @@ export async function fetchAdminZeitenaufstellungExport(input: {
   }, 60000)) as AdminZeitenaufstellungExportPayload;
 }
 
+const daySessionStartsInFlight = new Map<string, Promise<{ session: DaySession }>>();
+
 export async function startDaySession(input?: { timezone?: string; startedAt?: string }): Promise<{ session: DaySession }> {
-  return (await authedFetch("/day-session/start", {
+  const key = JSON.stringify([getAuthPrincipalKey(readAuthSession()), input?.timezone ?? null, input?.startedAt ?? null]);
+  const pending = daySessionStartsInFlight.get(key);
+  if (pending) return pending;
+  const guard = createSmRequestOwnerGuard();
+  const request = (authedFetch("/day-session/start", {
     method: "POST",
     body: JSON.stringify({ timezone: input?.timezone, startedAt: input?.startedAt }),
-  })) as { session: DaySession };
+  }, 30_000, guard) as Promise<{ session: DaySession }>).finally(() => {
+    guard.dispose();
+    if (daySessionStartsInFlight.get(key) === request) daySessionStartsInFlight.delete(key);
+  });
+  daySessionStartsInFlight.set(key, request);
+  return request;
 }
 
 export async function startDayPause(): Promise<{ pause: DayPause }> {

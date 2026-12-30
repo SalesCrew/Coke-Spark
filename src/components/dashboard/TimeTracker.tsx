@@ -632,6 +632,15 @@ export function TimeTracker({ daySessionPayload, daySessionLoading = false, onPa
   }, [hydrateFromBackend, hydrateTodaySubmissions]);
 
   useEffect(() => {
+    const retryLocalStart = () => {
+      const snapshot = readLatestLocalDaySessionSnapshot();
+      if (snapshot?.status === "started" && !snapshot.session) void reconcileLocalDayStart(snapshot);
+    };
+    window.addEventListener("online", retryLocalStart);
+    return () => window.removeEventListener("online", retryLocalStart);
+  }, [reconcileLocalDayStart]);
+
+  useEffect(() => {
     if (phase !== "dayReview" || reviewSegments.length > 0) return;
     resetReviewStateFromTimeline(ensureDayEndReviewSegment(todayTimeline));
   }, [phase, reviewSegments.length, todayTimeline, daySession?.id, daySession?.status, daySession?.dayEndedAt]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1000,8 +1009,6 @@ export function TimeTracker({ daySessionPayload, daySessionLoading = false, onPa
       });
       persistLocalDaySessionFromBackend(session);
       setDaySession(session);
-      setStartKmInput("");
-      setActiveKmField(null);
       setRunning(true);
       setPaused(false);
       setSeconds(secondsSince(session.dayStartedAt));

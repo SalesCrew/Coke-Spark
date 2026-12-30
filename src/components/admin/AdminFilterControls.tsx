@@ -1,6 +1,6 @@
 "use client";
 
-import { Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, PencilLine, Search } from "lucide-react";
 import { createContext, useContext, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -22,6 +22,14 @@ export type AdminDropdownOption = {
   label: string;
   description?: string;
   recommended?: boolean;
+};
+
+/** Free entry pinned above the options. Typed text is applied on Enter, on the button and when the menu closes. */
+export type AdminDropdownCustomEntry = {
+  ariaLabel: string;
+  placeholder: string;
+  hint: string;
+  parse: (text: string) => { value: string; label: string } | { error: string } | null;
 };
 
 function parseDate(dateIso: string): Date {
@@ -46,6 +54,7 @@ export function AdminDropdown({
   disabled = false,
   portalContainer,
   onOpen,
+  customEntry,
 }: {
   value: string;
   options: AdminDropdownOption[];
@@ -58,6 +67,7 @@ export function AdminDropdown({
   portalContainer?: HTMLElement | null;
   /** Optional live catalog refresh. Selection waits for a successful refresh. */
   onOpen?: () => Promise<void>;
+  customEntry?: AdminDropdownCustomEntry;
 }) {
   const SMDurcharbeit = useContext(SMDurcharbeitControlTheme);
   const defaultPortalContainer = useContext(AdminControlPortalContext);
@@ -66,6 +76,11 @@ export function AdminDropdown({
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [customText, setCustomText] = useState("");
+  const customResult = customEntry?.parse(customText) ?? null;
+  const customValue = customResult && "value" in customResult ? customResult : null;
+  const customError = customResult && "error" in customResult ? customResult.error : null;
+  const hasCustomEntry = Boolean(customEntry);
   const [refreshState, setRefreshState] = useState<"idle" | "loading" | "error">("idle");
   const refreshSequence = useRef(0);
   const onOpenRef = useRef(onOpen);
@@ -85,7 +100,7 @@ export function AdminDropdown({
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
     const optionHeight = hasDescriptions ? 46 : 36;
-    const desiredHeight = Math.min(300, 12 + (searchable ? 42 : 0) + Math.max(1, filteredOptions.length) * optionHeight);
+    const desiredHeight = Math.min(300, 12 + (searchable ? 42 : 0) + (hasCustomEntry ? 60 : 0) + Math.max(1, filteredOptions.length) * optionHeight);
     const roomBelow = window.innerHeight - rect.bottom - 8;
     const roomAbove = rect.top - 8;
     const openAbove = roomBelow < Math.min(190, desiredHeight) && roomAbove > roomBelow;
@@ -93,14 +108,22 @@ export function AdminDropdown({
     const width = Math.max(rect.width, compact ? 164 : 220);
     const left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - width - 8));
     setPosition({ top: openAbove ? rect.top - 4 : rect.bottom + 4, left, width, openAbove, maxHeight });
-  }, [compact, filteredOptions.length, hasDescriptions, searchable]);
+  }, [compact, filteredOptions.length, hasCustomEntry, hasDescriptions, searchable]);
+
+  // Leaving the menu keeps a typed entry. An unusable one clears the value, so the old value is never saved by mistake.
+  const closeMenu = () => {
+    if (customResult) onChange(customValue?.value ?? "");
+    setOpen(false);
+  };
+  const closeMenuRef = useRef(closeMenu);
+  closeMenuRef.current = closeMenu;
 
   useEffect(() => {
     if (!open) return;
     updatePosition();
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (!triggerRef.current?.contains(target) && !menuRef.current?.contains(target)) setOpen(false);
+      if (!triggerRef.current?.contains(target) && !menuRef.current?.contains(target)) closeMenuRef.current();
     };
     const handleViewportChange = () => updatePosition();
     document.addEventListener("pointerdown", handlePointerDown);
@@ -154,6 +177,7 @@ export function AdminDropdown({
 
   const openMenu = () => {
     setQuery("");
+    setCustomText("");
     setHighlightedIndex(Math.max(0, options.findIndex(option => option.value === value)));
     setRefreshState(onOpen ? "loading" : "idle");
     setOpen(true);
@@ -179,8 +203,14 @@ export function AdminDropdown({
         openMenu();
         return;
       }
+      setCustomText("");
       const direction = event.key === "ArrowDown" ? 1 : -1;
       setHighlightedIndex((current) => filteredOptions.length ? (current + direction + filteredOptions.length) % filteredOptions.length : 0);
+      return;
+    }
+    if (event.key === "Enter" && open && customResult && !(event.target as HTMLElement).closest('[role="option"]')) {
+      event.preventDefault();
+      if (customValue) choose(customValue.value);
       return;
     }
     if (event.key === "Enter" && open && refreshState === "idle" && filteredOptions[highlightedIndex]) {
@@ -197,6 +227,10 @@ export function AdminDropdown({
       aria-busy={refreshState === "loading" || undefined}
       className={`sm-plan-dropdown-menu${SMDurcharbeit ? " is-SMDurcharbeit" : ""}`}
       onKeyDown={handleKeyDown}
+      onBlur={customEntry ? (event) => {
+        const next = event.relatedTarget as Node | null;
+        if (next && !menuRef.current?.contains(next) && !triggerRef.current?.contains(next)) closeMenu();
+      } : undefined}
       style={{
         position: "fixed",
         zIndex: 12000,
@@ -218,7 +252,25 @@ export function AdminDropdown({
           />
         </label>
       ) : null}
-      <div className="sm-plan-dropdown-options">
+      {customEntry ? (
+        <div className="sm-plan-dropdown-custom">
+          <label className={`sm-plan-dropdown-custom-field${customError ? " is-invalid" : ""}`}>
+            <PencilLine size={12} strokeWidth={2} />
+            <input
+              autoFocus={!searchable}
+              value={customText}
+              aria-label={customEntry.ariaLabel}
+              aria-invalid={customError ? true : undefined}
+              autoComplete="off"
+              onChange={(event) => setCustomText(event.target.value)}
+              placeholder={customEntry.placeholder}
+            />
+            {customValue ? <button type="button" onClick={() => choose(customValue.value)}>Übernehmen</button> : null}
+          </label>
+          <div role="status" className={`sm-plan-dropdown-custom-hint${customError ? " is-invalid" : ""}`}>{customError ?? (customValue ? `= ${customValue.label}` : customEntry.hint)}</div>
+        </div>
+      ) : null}
+      <div className={`sm-plan-dropdown-options${customEntry ? " has-visible-scrollbar" : ""}`}>
         {refreshState === "loading" ? <div role="status" className="sm-plan-dropdown-empty">Auswahl wird aktualisiert…</div>
           : refreshState === "error" ? <div className="sm-plan-dropdown-empty"><span role="alert">Auswahl konnte nicht geladen werden.</span><button type="button" className="ml-2 underline" onClick={() => void refresh()}>Erneut laden</button></div>
           : filteredOptions.length ? filteredOptions.map((option, index) => {
@@ -232,6 +284,7 @@ export function AdminDropdown({
               aria-selected={selected}
               className={`sm-plan-dropdown-option${selected ? " is-selected" : ""}${highlighted ? " is-highlighted" : ""}${option.recommended ? " is-recommended" : ""}`}
               onMouseEnter={() => setHighlightedIndex(index)}
+              onFocus={customEntry ? () => setHighlightedIndex(index) : undefined}
               onClick={() => choose(option.value)}
             >
               <span style={{ minWidth: 0 }}>
@@ -257,7 +310,7 @@ export function AdminDropdown({
         aria-expanded={disabled ? false : open}
         disabled={disabled}
         className={`sm-plan-dropdown-trigger${SMDurcharbeit ? " is-SMDurcharbeit" : ""}${compact ? " is-compact" : ""}${active && compact ? " is-active" : ""}${open ? " is-open" : ""}`}
-        onClick={() => { if (open) setOpen(false); else openMenu(); }}
+        onClick={() => { if (open) closeMenu(); else openMenu(); }}
         onKeyDown={handleKeyDown}
       >
         <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{selectedOption?.label ?? placeholder}</span>
@@ -454,6 +507,19 @@ export function AdminFilterControlStyles() {
         .sm-plan-dropdown-search input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:#1a1a1a;font-family:inherit;font-size:10px}
         .sm-plan-dropdown-options{min-height:0;flex:1;overflow-y:auto;scrollbar-width:none}
         .sm-plan-dropdown-options::-webkit-scrollbar{display:none}
+        .sm-plan-dropdown-options.has-visible-scrollbar{scrollbar-width:auto;padding-right:3px}
+        .sm-plan-dropdown-options.has-visible-scrollbar::-webkit-scrollbar{display:block;width:6px}
+        .sm-plan-dropdown-options.has-visible-scrollbar::-webkit-scrollbar-thumb{border-radius:999px;background:rgba(0,0,0,.20)}
+        .sm-plan-dropdown-options.has-visible-scrollbar::-webkit-scrollbar-thumb:hover{background:rgba(0,0,0,.32)}
+        .sm-plan-dropdown-custom{margin-bottom:4px;padding:2px 2px 5px;flex-shrink:0;border-bottom:1px solid rgba(0,0,0,.06)}
+        .sm-plan-dropdown-custom-field{height:32px;padding:0 5px 0 9px;display:flex;align-items:center;gap:7px;border:1px solid rgba(0,0,0,.14);border-radius:6px;background:#fff;color:rgba(0,0,0,.42);cursor:text}
+        .sm-plan-dropdown-custom-field:focus-within{border-color:rgba(0,0,0,.30);box-shadow:0 0 0 2px rgba(0,0,0,.05)}
+        .sm-plan-dropdown-custom-field.is-invalid{border-color:rgba(185,28,28,.45)}
+        .sm-plan-dropdown-custom-field input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:#1a1a1a;font-family:inherit;font-size:10.5px;font-weight:600}
+        .sm-plan-dropdown-custom-field input::placeholder{color:rgba(0,0,0,.45);font-weight:550;opacity:1}
+        .sm-plan-dropdown-custom-field button{height:22px;padding:0 8px;flex-shrink:0;border:0;border-radius:5px;background:${RED};color:#fff;font-family:inherit;font-size:9.5px;font-weight:650;cursor:pointer}
+        .sm-plan-dropdown-custom-hint{padding:4px 2px 0 10px;color:rgba(0,0,0,.45);font-size:9px;line-height:1.3}
+        .sm-plan-dropdown-custom-hint.is-invalid{color:#B91C1C}
         .sm-plan-dropdown-option{width:100%;min-height:31px;padding:6px 9px;display:flex;align-items:center;justify-content:space-between;gap:9px;border:0;border-radius:5px;background:transparent;color:#374151;font-family:inherit;text-align:left;cursor:pointer}
         .sm-plan-dropdown-option.is-highlighted{background:rgba(0,0,0,.028)}
         .sm-plan-dropdown-option.is-selected{background:rgba(220,38,38,.055);color:${RED}}
@@ -489,6 +555,7 @@ export function AdminFilterControlStyles() {
         .sm-plan-calendar-footer button{padding:2px 4px;border:0;background:transparent;color:${RED};font-family:inherit;font-size:9.5px;font-weight:650;cursor:pointer}
         .sm-plan-calendar-footer button:disabled{color:rgba(0,0,0,.20);cursor:not-allowed}
         .sm-plan-dropdown-trigger.is-SMDurcharbeit.is-active{background:#EFF6FF;border-color:#BFDBFE;color:#2563EB}
+        .sm-plan-dropdown-menu.is-SMDurcharbeit .sm-plan-dropdown-custom-field button{background:#2563EB}
         .sm-plan-dropdown-menu.is-SMDurcharbeit .sm-plan-dropdown-option.is-selected{background:#EFF6FF;color:#1D4ED8}
         .sm-plan-calendar-panel.is-SMDurcharbeit .sm-plan-calendar-day.is-today:not(.is-selected){background:#EFF6FF;color:#2563EB}
         .sm-plan-calendar-panel.is-SMDurcharbeit .sm-plan-calendar-day.is-selected{background:linear-gradient(#2563EB,#1D4ED8);box-shadow:inset 0 1px .6px rgba(255,255,255,.33),0 0 0 1px #1E40AF,0 1px 4px rgba(37,99,235,.14)}

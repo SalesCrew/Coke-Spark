@@ -57,6 +57,7 @@ import type { SmSeriesPreview } from "@/types/smPlanning";
 import { isSMDurcharbeitAssignment } from "@/lib/sm/SMDurcharbeitView";
 import { currentSmPeriod, shiftSmPeriod, smPeriodExportSlug, smPeriodHeading, smPeriodLabel, type SmPlanningPeriod } from "@/lib/sm/planningPeriod";
 import { filterAdminGmPlanningVisits, recommendedUserFirst } from "@/lib/sm/planningView";
+import { formatDuration, parseSmDuration, smDurationOptions } from "@/lib/sm/plannedDuration";
 import { DEFAULT_SM_PLANNING_STATUS, matchesSmPlanningStatus, smPlanningMinutes } from "@/lib/sm/planningCancellation";
 
 const RED = "var(--sm-plan-accent, #DC2626)";
@@ -105,7 +106,7 @@ export type PlanningSubmitRequest =
     };
 
 
-const DURATION_OPTIONS: SmPlanDropdownOption[] = [45, 60, 75, 90, 105, 120, 150, 180].map((value) => ({ value: String(value), label: formatDuration(value) }));
+const CUSTOM_DURATION = { ariaLabel: "Eigene Sollzeit", placeholder: "Eigene Zeit eintippen …", hint: "In Stunden, z. B. 3,25 oder 3:15", parse: parseSmDuration };
 const FREQUENCY_OPTIONS: SmPlanDropdownOption[] = [
   { value: "weekly", label: "Wöchentlich" },
   { value: "biweekly", label: "Alle zwei Wochen" },
@@ -130,17 +131,6 @@ const STATUS_FILTER_OPTIONS: SmPlanDropdownOption[] = [
 
 const DAY_NAMES = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
 const SHORT_DAYS = [{ key: 1, label: "Mo" }, { key: 2, label: "Di" }, { key: 3, label: "Mi" }, { key: 4, label: "Do" }, { key: 5, label: "Fr" }];
-
-function formatDuration(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours === 0) return `${rest} Min`;
-  if (rest === 0) return `${hours} h`;
-  if (rest === 15) return `${hours},25 h`;
-  if (rest === 30) return `${hours},5 h`;
-  if (rest === 45) return `${hours},75 h`;
-  return `${hours} h ${rest} Min`;
-}
 
 function formatDate(dateIso: string): string {
   return new Intl.DateTimeFormat("de-AT", { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(`${dateIso}T12:00:00`));
@@ -288,6 +278,7 @@ export function PlanningDrawer({
   const [smMarketId, setSmMarketId] = useState(assignment?.effective.smMarketId ?? markets[0]?.id ?? "");
   const [smUserId, setSmUserId] = useState(assignment?.effective.smUserId ?? users[0]?.id ?? "");
   const [plannedMinutes, setPlannedMinutes] = useState(String(assignment?.effective.plannedMinutes ?? 90));
+  const durationOptions = useMemo(() => smDurationOptions(plannedMinutes), [plannedMinutes]);
   const [rescheduling, setRescheduling] = useState(false);
   const [frequency, setFrequency] = useState<SmPlanningFrequency>(assignment?.series?.frequency ?? "weekly");
   const [weekdays, setWeekdays] = useState<number[]>([currentWeekday]);
@@ -491,7 +482,7 @@ export function PlanningDrawer({
             {SMDurcharbeitOptionsError ? <div role="alert" style={{ marginTop: 6, color: "#B91C1C", fontSize: 9 }}>{SMDurcharbeitOptionsError}</div> : null}
             {!SMDurcharbeitChanged && assignment?.SMDurcharbeitQuestionnaireSelection?.blockReason ? <div role="status" style={{ marginTop: 6, color: "#B45309", fontSize: 9 }}>{assignment?.SMDurcharbeitQuestionnaireSelection?.blockReason}</div> : null}
           </div> : null}
-          <div><FieldLabel>Sollzeit</FieldLabel><SmPlanDropdown disabled={isLocked || isCancelled || rescheduling} ariaLabel="Sollzeit" value={plannedMinutes} options={DURATION_OPTIONS} onChange={setPlannedMinutes} placeholder="Sollzeit" /></div>
+          <div><FieldLabel>Sollzeit</FieldLabel><SmPlanDropdown disabled={isLocked || isCancelled || rescheduling} ariaLabel="Sollzeit" value={plannedMinutes} options={durationOptions} onChange={setPlannedMinutes} placeholder="Sollzeit wählen" customEntry={CUSTOM_DURATION} /></div>
         </fieldset>
 
         {!assignment && !SMDurcharbeit ? <div style={{ marginTop: 18, paddingTop: 15, borderTop: "1px solid rgba(0,0,0,.06)" }}>

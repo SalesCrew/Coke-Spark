@@ -17,7 +17,7 @@ export default function SMDashboard() {
         <div className="mt-6 flex flex-1 [@media(max-height:700px)]:mt-4" data-sm-durcharbeit-section><SmSMDurcharbeitSummary /></div>
       </div>
 
-      <div className="fixed bottom-[max(24px,env(safe-area-inset-bottom))] left-0 right-0 z-50" data-sm-home-dock style={{
+      <div className="pointer-events-none fixed bottom-[max(24px,env(safe-area-inset-bottom))] left-0 right-0 z-50" data-sm-home-dock style={{
         "--sm-menu-chat-max-height": "calc(100dvh - 80px - env(safe-area-inset-bottom))",
       } as CSSProperties}>
         <SmDashboardNavigation />

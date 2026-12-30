@@ -10,6 +10,6 @@ export default function SmDurcharbeitPage() {
       <header className="mb-6"><h1 className="text-[24px] font-semibold tracking-tight text-gray-900">Durcharbeit</h1><p className="mt-1 text-[12px] leading-5 text-gray-600">Deine Märkte der laufenden Kampagne. Jede Kampagne zählt für sich.</p></header>
       <SmSMDurcharbeitTargets />
     </div>
-    <div className="fixed bottom-[max(24px,env(safe-area-inset-bottom))] left-0 right-0 z-50"><SmDashboardNavigation /></div>
+    <div className="pointer-events-none fixed bottom-[max(24px,env(safe-area-inset-bottom))] left-0 right-0 z-50"><SmDashboardNavigation /></div>
   </main>;
 }

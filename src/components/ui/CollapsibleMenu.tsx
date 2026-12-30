@@ -687,7 +687,7 @@ export function CollapsibleMenu({
       )}
 
       <div
-        className="pointer-events-auto relative mx-auto px-6"
+        className="relative mx-auto px-6"
         style={{
           maxWidth: chatOpen ? kurtiMaxWidth : 420,
           transition: "max-width 480ms cubic-bezier(0.32,0.72,0,1)",
@@ -728,7 +728,7 @@ export function CollapsibleMenu({
           }
         } : undefined}
         className={cn(
-          "gm-menu-scrollbars-hidden relative w-full overflow-hidden select-none",
+          "gm-menu-scrollbars-hidden pointer-events-auto relative w-full overflow-hidden select-none",
           "transition-all duration-[480ms] ease-[cubic-bezier(0.32,0.72,0,1)]"
         )}
         style={{
@@ -1427,7 +1427,7 @@ export function CollapsibleMenu({
         <button
           type="button"
           onClick={onLogout}
-          className="mt-2 w-full"
+          className="pointer-events-auto mt-2 w-full"
           style={{
             height: 34,
             borderRadius: 12,

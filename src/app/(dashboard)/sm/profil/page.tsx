@@ -439,7 +439,7 @@ export default function SmProfilePage() {
           color: #a8adb5; border-color: #e4e5e8; background: #f2f3f4; box-shadow: none; cursor: default;
         }
         .sm-profile-spinner { animation: sm-profile-spin .8s linear infinite; }
-        .sm-profile-menu { position: fixed; z-index: 50; left: 0; right: 0; bottom: 24px; }
+        .sm-profile-menu { position: fixed; z-index: 50; left: 0; right: 0; bottom: 24px; pointer-events: none; }
         @keyframes sm-profile-spin { to { transform: rotate(360deg); } }
         @keyframes sm-profile-shimmer { to { background-position: -200% 0; } }
         @media (prefers-reduced-motion: reduce) { .sm-profile-metric-skeleton { animation: none; } }

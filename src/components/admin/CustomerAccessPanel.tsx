@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Building2, Check, ChevronDown, Copy, Download, Eye, FileSpreadsheet, KeyRound, Loader2, PenLine, Plus, RefreshCw, Search, ShieldCheck, Upload, X } from "lucide-react";
 import { getCustomerPermissionGroups, clearCustomerWorkspacePermissions, type AdminWorkspace } from "@/components/ui/adminNavigation";
 import { buildPreviewGrid, excelColToIndex, getColHeader, getColSample, isValidColLetter, readWorkbook } from "@/utils/marketImport";
@@ -9,8 +9,11 @@ import {
   createCustomerAccessUser,
   fetchCustomerAccessUsers,
   updateCustomerAccessUser,
+  resetCustomerAccessPassword,
   type CustomerAccessUserRecord,
 } from "@/lib/api/backend";
+import { acknowledgeCustomerCredential, customerCredentialOwner, generateCustomerPassword, readCustomerCredential,
+  retainCustomerCredential, subscribeCustomerCredentials } from "@/lib/auth/customerCredentials";
 
 type PermissionAction = "read" | "write" | "update";
 
@@ -135,7 +138,11 @@ export function CustomerAccessPanel({ open, anchorRect, onClose }: CustomerAcces
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [oneTimePassword, setOneTimePassword] = useState<string | null>(null);
+  const credential = useSyncExternalStore(subscribeCustomerCredentials, () => readCustomerCredential(selectedId), () => null);
+  const oneTimePassword = credential?.status === "ready" ? credential.password : null;
+  const [passwordResetFor, setPasswordResetFor] = useState<string | null>(null);
+  const [passwordResetBusy, setPasswordResetBusy] = useState(false);
+  const [passwordErrors, setPasswordErrors] = useState<Record<string, string>>({});
   const [passwordCopied, setPasswordCopied] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [isExportingCustomers, setIsExportingCustomers] = useState(false);
@@ -226,7 +233,10 @@ export function CustomerAccessPanel({ open, anchorRect, onClose }: CustomerAcces
     try {
       await exportCustomerAccessUsers(
         customers,
-        oneTimePassword && selectedCustomer ? { userId: selectedCustomer.id, password: oneTimePassword } : null,
+        Object.fromEntries(customers.flatMap(customer => {
+          const saved = readCustomerCredential(customer.id);
+          return saved?.status === "ready" ? [[customer.id, saved.password]] : [];
+        })),
       );
     } catch {
       setExportCustomersError("Loginliste konnte nicht exportiert werden.");
@@ -271,7 +281,7 @@ export function CustomerAccessPanel({ open, anchorRect, onClose }: CustomerAcces
     setForm(emptyForm());
     setSavedPulse(false);
     setError(null);
-    setOneTimePassword(null);
+    setPasswordResetFor(null);
     setPasswordCopied(false);
   };
 
@@ -281,8 +291,8 @@ export function CustomerAccessPanel({ open, anchorRect, onClose }: CustomerAcces
 
     setIsSaving(true);
     setError(null);
-    setOneTimePassword(null);
     setPasswordCopied(false);
+    const owner = customerCredentialOwner();
     try {
       if (selectedCustomer) {
         const updated = await updateCustomerAccessUser({
@@ -304,7 +314,7 @@ export function CustomerAccessPanel({ open, anchorRect, onClose }: CustomerAcces
         });
         setCustomers((prev) => [created.user, ...prev]);
         setSelectedId(created.user.id);
-        setOneTimePassword(created.oneTimePassword);
+        if (created.oneTimePassword) retainCustomerCredential(created.user.id, { password: created.oneTimePassword, status: "ready" }, owner);
       }
       setSavedPulse(true);
       window.setTimeout(() => setSavedPulse(false), 1400);
@@ -313,6 +323,23 @@ export function CustomerAccessPanel({ open, anchorRect, onClose }: CustomerAcces
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleResetPassword = async () => {
+    if (!selectedCustomer || passwordResetBusy) return;
+    const id = selectedCustomer.id, owner = customerCredentialOwner();
+    const previous = readCustomerCredential(id);
+    const password = previous && previous.status !== "ready" ? previous.password : generateCustomerPassword();
+    if (!retainCustomerCredential(id, { password, status: "pending" }, owner)) return;
+    setPasswordResetBusy(true); setPasswordResetFor(null);
+    setPasswordErrors(prev => ({ ...prev, [id]: "" }));
+    try {
+      await resetCustomerAccessPassword(id, password);
+      retainCustomerCredential(id, { password, status: "ready" }, owner);
+    } catch (error) {
+      retainCustomerCredential(id, { password, status: "retry" }, owner);
+      if (customerCredentialOwner() === owner) setPasswordErrors(prev => ({ ...prev, [id]: error instanceof Error ? error.message : "Passwort konnte nicht neu gesetzt werden." }));
+    } finally { setPasswordResetBusy(false); }
   };
 
   if (!open || typeof document === "undefined") return null;
@@ -589,7 +616,7 @@ export function CustomerAccessPanel({ open, anchorRect, onClose }: CustomerAcces
                         type="button"
                         onClick={() => {
                           setSelectedId(customer.id);
-                          setOneTimePassword(null);
+                          setPasswordResetFor(null);
                           setPasswordCopied(false);
                         }}
                         style={{
@@ -825,7 +852,24 @@ export function CustomerAccessPanel({ open, anchorRect, onClose }: CustomerAcces
                     </span>
                   );
                 })}
+                {selectedCustomer?.isActive ? <button type="button" disabled={passwordResetBusy} onClick={() => setPasswordResetFor(selectedCustomer.id)} style={{ marginLeft: "auto", height: 27, display: "inline-flex", alignItems: "center", gap: 5, padding: "0 8px", border: "1px solid rgba(15,23,42,.09)", borderRadius: 7, background: "#fff", color: "#64748b", fontSize: 10, fontWeight: 650, cursor: passwordResetBusy ? "wait" : "pointer" }}><KeyRound size={12} />Passwort neu setzen</button> : null}
               </div>
+
+              {selectedCustomer && passwordResetFor === selectedCustomer.id ? <div role="alert" style={{ marginTop: 10, padding: 10, border: "1px solid rgba(220,38,38,.14)", borderRadius: 10, background: "#fffafa", fontSize: 11, color: "#475569" }}>
+                <div style={{ fontWeight: 750, color: "#0f172a", marginBottom: 3 }}>Neues Passwort für {formatName(selectedCustomer)}?</div>
+                Das bisherige Passwort wird ersetzt. Rechte bleiben erhalten.
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 8 }}>
+                  <button type="button" onClick={() => setPasswordResetFor(null)} style={{ border: 0, background: "transparent", color: "#64748b", fontSize: 11, cursor: "pointer" }}>Abbrechen</button>
+                  <button type="button" onClick={() => void handleResetPassword()} style={{ border: 0, borderRadius: 6, background: "#dc2626", color: "#fff", padding: "6px 9px", fontSize: 11, fontWeight: 700, cursor: "pointer" }}>Neu setzen</button>
+                </div>
+              </div> : null}
+
+              {credential && credential.status !== "ready" ? <div role="status" style={{ marginTop: 10, padding: 10, borderRadius: 10, border: "1px solid #e2e8f0", background: "#f8fafc", fontSize: 11, color: "#475569" }}>
+                {credential.status === "pending" ? <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Loader2 size={12} className="animate-spin" />Passwort wird neu gesetzt …</span> : <>
+                  <div>{selectedId ? passwordErrors[selectedId] || "Die Passwortänderung ist noch nicht bestätigt." : ""}</div>
+                  <button type="button" onClick={() => void handleResetPassword()} style={{ marginTop: 6, border: 0, background: "transparent", color: "#b91c1c", fontSize: 11, fontWeight: 750, cursor: "pointer", padding: 0 }}>Erneut versuchen</button>
+                </>}
+              </div> : null}
 
               {error ? (
                 <div
@@ -863,10 +907,12 @@ export function CustomerAccessPanel({ open, anchorRect, onClose }: CustomerAcces
                     <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.08em", textTransform: "uppercase", color: "rgba(5,95,70,0.62)" }}>
                       Einmalpasswort
                     </div>
-                    <div style={{ marginTop: 3, fontSize: 13, fontWeight: 900, color: "#064e3b", letterSpacing: "0.02em" }}>
+                    <div data-customer-password style={{ marginTop: 3, fontSize: 13, fontWeight: 900, color: "#064e3b", letterSpacing: "0.02em" }}>
                       {oneTimePassword}
                     </div>
+                    <div style={{ marginTop: 3, fontSize: 9, color: "#527568" }}>Bis „Gesichert“ sichtbar · nur diese Sitzung</div>
                   </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                   <button
                     type="button"
                     onClick={async () => {
@@ -897,6 +943,8 @@ export function CustomerAccessPanel({ open, anchorRect, onClose }: CustomerAcces
                     <Copy size={11} />
                     {passwordCopied ? "Kopiert" : "Kopieren"}
                   </button>
+                  <button type="button" onClick={() => { if (selectedId) acknowledgeCustomerCredential(selectedId); }} style={{ height: 30, padding: "0 8px", border: "1px solid rgba(5,150,105,.16)", borderRadius: 9, background: "#fff", color: "#527568", fontSize: 10, fontWeight: 700, cursor: "pointer" }}>Gesichert</button>
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -1228,9 +1276,11 @@ async function exportCustomerImportRows(rows: CustomerImportResultRow[]) {
 
 async function exportCustomerAccessUsers(
   rows: CustomerAccessUser[],
-  latestPassword: { userId: string; password: string } | null,
+  passwords: Record<string, string>,
 ) {
+  const owner = customerCredentialOwner();
   const XLSX = await import("xlsx");
+  if (!owner || customerCredentialOwner() !== owner) throw new Error("Der angemeldete Zugang hat sich geändert.");
   const exportRows = rows
     .slice()
     .sort((a, b) => formatName(a).localeCompare(formatName(b), "de"))
@@ -1241,9 +1291,7 @@ async function exportCustomerAccessUsers(
       Email: row.email,
       Login: row.email,
       Passwort:
-        latestPassword?.userId === row.id
-          ? latestPassword.password
-          : "Nicht verfuegbar - nur beim Erstellen oder Import sichtbar",
+        passwords[row.id] ?? "Nicht verfügbar – bei Bedarf Passwort neu setzen",
       Status: row.isActive ? "Aktiv" : "Inaktiv",
       Seiten: Object.keys(row.permissions).length,
       Rechte: countPermissionActions(row.permissions),
@@ -1379,8 +1427,10 @@ function CustomerAccessImportModal({ onClose, onImported }: { onClose: () => voi
     const workingRows = importRows.map((row) => ({ ...row }));
     const createdUsers: CustomerAccessUser[] = [];
     const createdCredentialRows: CustomerImportResultRow[] = [];
+    const owner = customerCredentialOwner();
 
     for (let index = 0; index < workingRows.length; index += 1) {
+      if (customerCredentialOwner() !== owner) break;
       const row = workingRows[index];
       if (!row || row.status === "created") continue;
 
@@ -1402,6 +1452,7 @@ function CustomerAccessImportModal({ onClose, onImported }: { onClose: () => voi
           error: null,
           createdUserId: created.user.id,
         };
+        if (created.oneTimePassword) retainCustomerCredential(created.user.id, { password: created.oneTimePassword, status: "ready" }, owner);
         workingRows[index] = createdRow;
         createdUsers.push(created.user);
         createdCredentialRows.push(createdRow);

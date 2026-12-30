@@ -3044,14 +3044,22 @@ export async function fetchCustomerAccessUsers(): Promise<CustomerAccessUserReco
 export async function createCustomerAccessUser(
   payload: CreateCustomerAccessUserInput,
 ): Promise<{ user: CustomerAccessUserRecord; oneTimePassword: string | null }> {
-  const data = (await authedFetch("/admin/kunden-users", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  })) as { user: BackendUser; oneTimePassword?: string };
-  return {
-    user: mapBackendUserToCustomerAccessRecord(data.user),
-    oneTimePassword: data.oneTimePassword ?? null,
-  };
+  const guard = createSmRequestOwnerGuard();
+  try {
+    const data = (await authedFetch("/admin/kunden-users", {
+      method: "POST", body: JSON.stringify(payload),
+    }, 30_000, guard)) as { user: BackendUser; oneTimePassword?: string };
+    return { user: mapBackendUserToCustomerAccessRecord(data.user), oneTimePassword: data.oneTimePassword ?? null };
+  } finally { guard.dispose(); }
+}
+
+export async function resetCustomerAccessPassword(id: string, newPassword: string): Promise<void> {
+  const guard = createSmRequestOwnerGuard();
+  try {
+    await authedFetch(`/admin/kunden-users/${encodeURIComponent(id)}/password`, {
+      method: "POST", body: JSON.stringify({ newPassword }),
+    }, 30_000, guard);
+  } finally { guard.dispose(); }
 }
 
 export async function updateCustomerAccessUser(payload: UpdateCustomerAccessUserInput): Promise<CustomerAccessUserRecord> {
